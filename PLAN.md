@@ -25,14 +25,53 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 6. [x] **Bitişte sabit "sonraki adım" kartı** (ör. "Dişler → kitap → uyku").
    Kabul: metin telefondan düzenlenir, her bitişte aynı kart görünür.
 
-## Faz 2 — Güvenilirlik
+## Faz 2 — Ekran süresini gerçekten kontrol altına almak
 
-7. [ ] **PS5 durumundan oyun sayacı** (ps5-mqtt veya yerel keşif).
-   Kabul: PS5 oyunda iken günlük oyun sayacı ilerler, dinlenmede durur; kamera yalnızca PS5 bilgisi yoksa devreye girer.
+Hedef: çocukların ekran süresi kontrol altında olsun. Bu yüzden sıra şöyle: önce sınırın atlatılamaması ve
+sessizce bozulmaması (16-19), sonra sürenin doğru ölçülmesi (7, 20, 21), sonra ebeveynin haberdar olması (9, 22),
+en son hız (8). **Dosyadaki sıra çalışma sırasıdır**; 7-9 eski numaralarını korur. Dayanak: 6 Aralık 2026 kalite
+denetimi.
+
+16. [ ] **Belgeleri koda eşitle.** README curl örneğine PIN başlığı, eksik API yolları ve `/api/start` alanları,
+    eksik Python paketleri, "Yapı" bölümü; PLAN'daki `KEY_POWEROFF` → `KEY_POWER`.
+    Kabul: README'deki her yol ve alan `index.js`'te var; curl örneği PIN açıkken `200` döner. Canlı test: yok.
+17. [ ] **Test altyapısı** (`node --test` + `python -m unittest`, yeni bağımlılık yok). Servise küçük bir test
+    çıkışı; saf izleyici kuralları `vision/rules.py`'ye (ultralytics'siz içe aktarılabilir; `install-agent.sh`
+    dosya listesine eklenir). `index.js` bölünmez.
+    Kabul: PIN kilidi, Pomodoro planı, uzatma, son tur, günlük bütçe ve yakınlık eşiği testleri geçer; ES6
+    belirteci taraması `index.js`'te çalışır. Canlı test: TV'ye yeniden kurulum, sayaç eskisi gibi çalışır.
+18. [ ] **İzleyicide hataları görünür yap.** Yanlış PIN (401/429) günlüğe yazılır; TV yanıt vermezse "oyun
+    başladı" denmez; `hide-ui` isteği izleyiciyi düşürmez; `state.json` atomik yazılır; TV kapatma başarısızsa
+    yeniden denenir; `install-agent.sh` başarısızlığı söyler.
+    Kabul: her biri için test veya komut çıktısı. Canlı test: `install-agent.sh` + kamera ile bir oyun başlatma.
+19. [ ] **Servis: sınır atlatılamasın.** PIN yoksa telefon sayfasında uyarı; yanlış deneme sayacı zamanla
+    sıfırlanır; çalışan sayaç ve "günde bir son tur" hakkı TV yeniden başlayınca korunur (önce TV'de yazılabilir
+    dosya yolu denenir); port hatasında yeniden deneme.
+    Kabul: PIN'siz kurulumda uyarı görünür; TV fişten çekilip takılınca sayaç ve son tur hakkı aynı kalır.
+    Canlı test: TV.
+7. [ ] **PS5 durumundan oyun sayacı.** Önce keşif denemesi: yerel ağdan PS5'in durumu okunabiliyor mu, "oyunda"
+   ile "yalnızca açık" ayrılabiliyor mu? Sonuç buraya yazılır. PSN (bulut) veya MQTT aracısı/Docker gerekirse
+   önce sorulur.
+   Kabul: PS5 açıkken günlük oyun sayacı ilerler, dinlenmede durur; kamera yalnızca PS5 bilgisi yoksa devreye
+   girer. (Keşif "oyunda" bilgisini veremezse ölçüt "açık/dinlenme" olarak kalır.) Canlı test: PS5 + TV.
+20. [ ] **İzinli saat penceresi.** Pencere dışında (ör. 21:00'den sonra, okul sabahı) oyun sayacı başlamaz,
+    "Şimdi oyun saati değil" kartı çıkar.
+    Kabul: saatler `.env`'den ayarlanır; pencere mantığı testli; pencere dışında kol/PS5 görülünce kart çıkar.
+    Canlı test: kamera/PS5 + TV.
+21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre de gün gün sayılır
+    ve telefon sayfasında görünür; isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
+    Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur.
+    Canlı test: TV.
+9. [ ] **Ebeveyn bildirimi (ntfy, Synology Docker; telefon iPhone).**
+   Kabul: oyun bitti / telefon 15 dk / son tur isteği / günlük sınır doldu iPhone'a düşer; bildirimde fotoğraf
+   ve isim yok; topic şifreli. iOS anlık bildirimi için "yeni mesaj var" sinyali ntfy.sh'ten geçer (içerik
+   geçmez) — kurulmadan önce onay alınır. Canlı test: iPhone + NAS.
+22. [ ] **Telefonda durum satırı.** İzleyici son ne zaman görüldü, kamera karesi geliyor mu, PIN açık mı.
+    Kabul: izleyici 60 sn'dir yoksa telefon sayfası bunu yazar; TV'ye ulaşılamazsa eski durum gösterilmez.
+    Canlı test: TV.
 8. [ ] **YOLOE + CoreML.** "game controller", "cell phone" sınıfları gömülü tek model; CLIP bağımlılığı kalkar.
-   Kabul: aynı test görüntülerinde tespit en az bugünkü kadar; kare süresi ölçülür ve README'ye yazılır.
-9. [ ] **Ebeveyn bildirimi (ntfy, Synology Docker).**
-   Kabul: oyun bitti / telefon 15 dk / son tur isteği telefona düşer; bildirimde fotoğraf ve isim yok; topic şifreli.
+   Kabul: git dışı yerel test görüntülerinde tespit en az bugünkü kadar; kare süresi ölçülür ve README'ye
+   yazılır. Canlı test: kamera.
 
 ## Faz 3 — Sonra
 
@@ -41,7 +80,12 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 12. [ ] MQTT durum yayını → ileride Home Assistant
 13. [ ] go2rtc + ntfy'yi NAS'a taşıma (analiz Mac'te kalır)
 14. [ ] Broadlink IR ile kapatma (adım 2 çalışmazsa)
-15. [ ] Haftalık yerel rapor sayfası (yalnızca süreler, görüntü yok)
+15. [ ] Haftalık yerel rapor sayfası (yalnızca süreler, görüntü yok) — adım 21'in verisiyle
+- [ ] Tek dokunuşluk ön ayarlar ("Hafta içi akşam 30 dk")
+- [ ] Planlı otomatik başlatma (her gün aynı saatte uyku sayacı)
+- [ ] Sony aile ayarlarıyla birlikte kullanım rehberi (README)
+- [ ] `index.js`'i modüllere bölme (Tizen 5.5 servisinde yerel `require` TV'de doğrulanınca)
+- [ ] CORS'u daraltma, eslint (yeni bağımlılık; önce sorulur)
 
 ## Yapılmayacaklar
 
