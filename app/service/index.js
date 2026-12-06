@@ -20,6 +20,8 @@ var STICKY_HIDDEN_MS = 10000; // corner mode: reopen the counter after it has be
 var STICKY_CHECK_MS = 3000;
 var MAX_BODY = 8192;
 var MAX_PHOTO_BODY = 600000; // one downscaled JPEG from the camera watcher, base64
+var PIN_MAX_FAILS = 5; // wrong PINs from one address before it is locked out
+var PIN_LOCK_MS = 5 * 60 * 1000;
 
 var server = null;
 var photoData = null; // Buffer, kept only while the photo is on screen
@@ -47,6 +49,40 @@ var state = {
 };
 
 function now() { return Date.now(); }
+
+// ---- PIN ----
+// The phone page and the camera watcher must send the PIN in the X-ScreenCoach-Pin header.
+// The PIN lives in service/pin.txt (git-ignored, written by tools/set-pin.sh). The TV's own screen
+// talks to the service over loopback and needs no PIN. Without pin.txt the API stays open.
+var PIN = "";
+try { PIN = String(fs.readFileSync(__dirname + "/pin.txt", "utf8")).replace(/\s+/g, ""); } catch (e) { PIN = ""; }
+var pinFails = {}; // address -> { count, until }
+
+function clientAddress(req) { return String((req.socket && req.socket.remoteAddress) || ""); }
+function isLoopback(req) { return /(^|:)127\.0\.0\.1$|^::1$/.test(clientAddress(req)); }
+
+function sameText(a, b) {
+  if (a.length !== b.length) { return false; }
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) { diff |= a.charCodeAt(i) ^ b.charCodeAt(i); }
+  return diff === 0;
+}
+
+// Returns "ok", "pin" (missing or wrong) or "locked" (too many wrong PINs from this address).
+function checkPin(req) {
+  if (!PIN || isLoopback(req)) { return "ok"; }
+  var addr = clientAddress(req);
+  var f = pinFails[addr];
+  if (f && f.until > now()) { return "locked"; }
+  var given = String(req.headers["x-screencoach-pin"] || "");
+  if (!given) { return "pin"; }
+  if (sameText(given, PIN)) { delete pinFails[addr]; return "ok"; }
+  if (!f || f.until) { f = { count: 0, until: 0 }; }
+  f.count += 1;
+  if (f.count >= PIN_MAX_FAILS) { f.until = now() + PIN_LOCK_MS; }
+  pinFails[addr] = f;
+  return f.until ? "locked" : "pin";
+}
 
 // The TV's own LAN address, shown on the TV so the phone page can be found without hard-coding it.
 function lanAddress() {
@@ -312,7 +348,7 @@ function send(res, code, type, text) {
   res.writeHead(code, {
     "Content-Type": type,
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-ScreenCoach-Pin",
     "Cache-Control": "no-store"
   });
   res.end(text);
@@ -344,6 +380,10 @@ function handle(req, res) {
   if (req.method === "OPTIONS") { return send(res, 204, "text/plain", ""); }
   if (req.method === "GET" && (path === "/" || path === "/index.html")) {
     return send(res, 200, "text/html; charset=utf-8", PAGE);
+  }
+  if (path.indexOf("/api/") === 0) {
+    var auth = checkPin(req);
+    if (auth !== "ok") { return json(res, auth === "locked" ? 429 : 401, { error: auth }); }
   }
   if (req.method === "GET" && path === "/api/state") { return json(res, 200, snapshot()); }
   // Camera snapshot: posted by the watcher on the Mac, readable only by the TV itself (loopback).

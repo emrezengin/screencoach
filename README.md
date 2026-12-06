@@ -107,6 +107,18 @@ TV'de **Developer Mode** açık olmalı (Uygulamalar ekranında `12345` → Deve
 bilgisayarınızın IP'si, ardından TV'yi 60 saniye fişten çekin). Uygulama bir Samsung imza sertifikasıyla
 imzalanıp kurulmalıdır. İki yol:
 
+**Önce PIN belirleyin.** Telefon sayfası ve API bir PIN ister; böylece ağdaki başka biri (ör. misafir) sayacı
+değiştiremez. PIN `app/service/pin.txt` ve `vision/.env` dosyalarına yazılır, ikisi de git'e girmez:
+
+```sh
+tools/set-pin.sh            # PIN'i siz girersiniz (4-8 rakam)
+tools/set-pin.sh --random   # rastgele 6 haneli PIN üretir ve ekrana yazar
+```
+
+PIN'i değiştirince TV uygulamasını yeniden kurun ve izleyiciyi yeniden başlatın (`vision/install-agent.sh`).
+Telefon PIN'i ilk girişte hatırlar. Aynı adresten 5 yanlış denemede 5 dakika kilitlenir. TV'nin kendi ekranı PIN
+istemez. `pin.txt` yoksa API eski hâliyle açık çalışır.
+
 **A) [AeroTizen](https://github.com/helalaou/AeroTizen) komut satırı aracıyla** (Tizen Studio gerekmez):
 
 ```sh
@@ -127,6 +139,8 @@ Telefonda `http://TV_IP:8899` adresini açın (Safari → Paylaş → Ana Ekrana
 modu ve süreyi seçip **Başlat**'a basın.
 
 ### HTTP API
+
+Tüm `/api/` istekleri `X-ScreenCoach-Pin: <PIN>` başlığı ister (TV'nin kendisi hariç). PIN yoksa `401`, kilitliyse `429` döner.
 
 | Yöntem | Yol | Gövde (JSON) |
 | --- | --- | --- |

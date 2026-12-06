@@ -57,6 +57,8 @@ def load_env(path):
 load_env(HERE / ".env")
 env = os.environ.get
 TV_URL = env("TV_URL", "http://TV_IP:8899").rstrip("/")
+# Same PIN as app/service/pin.txt on the TV (tools/set-pin.sh writes both).
+TV_HEADERS = {"X-ScreenCoach-Pin": env("SCREENCOACH_PIN", "")} if env("SCREENCOACH_PIN") else {}
 FRAME_URL = env("FRAME_URL", "http://127.0.0.1:1984/api/frame.jpeg?src=calisma")
 GO2RTC = env("GO2RTC_URL", "http://127.0.0.1:1984")
 CAMERA = env("CAMERA_STREAM", "calisma")
@@ -210,7 +212,7 @@ class Watcher:
     # ---- TV ----
     def post(self, path, body):
         try:
-            return requests.post(TV_URL + path, json=body, timeout=5).json()
+            return requests.post(TV_URL + path, json=body, headers=TV_HEADERS, timeout=5).json()
         except (requests.RequestException, ValueError) as e:
             print("TV error:", e, flush=True)
             return {}
@@ -440,7 +442,7 @@ class Aim:
 
 def tv_state():
     try:
-        return requests.get(TV_URL + "/api/state", timeout=5).json()
+        return requests.get(TV_URL + "/api/state", headers=TV_HEADERS, timeout=5).json()
     except (requests.RequestException, ValueError):
         return None
 

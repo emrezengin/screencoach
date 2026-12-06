@@ -9,6 +9,9 @@ signature*.xml
 .sign/
 certs/
 
+# Phone page PIN (tools/set-pin.sh)
+app/service/pin.txt
+
 # Local experiments
 unused/
 

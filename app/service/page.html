@@ -25,9 +25,22 @@
   .grid label input { margin-top: 6px; }
   #st { margin-top: 18px; padding: 14px; border-radius: 12px; background: #171b38; font-size: 15px; line-height: 1.5; }
   small { color: #889; }
+  #lock { display: none; }
+  body.locked > * { display: none; }
+  body.locked > #lock { display: block; }
+  #lock input { width: 100%; box-sizing: border-box; font-size: 24px; letter-spacing: 6px; text-align: center; padding: 14px; border-radius: 12px; border: 1px solid #334; background: #171b38; color: #fff; }
+  #pinMsg { margin-top: 12px; color: #ff9a9a; min-height: 20px; }
 </style>
 </head>
 <body>
+<div id="lock">
+  <h1>&#128274; ScreenCoach</h1>
+  <label for="pin">PIN</label>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12">
+  <button class="main" id="pinGo">Giriş</button>
+  <div id="pinMsg"></div>
+  <small>PIN bu telefonda hatırlanır.</small>
+</div>
 <h1>&#127769; ScreenCoach</h1>
 
 <label>Nasıl görünsün?</label>
@@ -92,11 +105,34 @@ function mark() {
 }
 $("min").oninput = mark; mark();
 
-function post(path, body) {
-  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
-    .then(function (r) { return r.json(); });
+var PIN_KEY = "screencoachPin";
+function getPin() { try { return localStorage.getItem(PIN_KEY) || ""; } catch (e) { return ""; } }
+function setPin(v) { try { if (v) { localStorage.setItem(PIN_KEY, v); } else { localStorage.removeItem(PIN_KEY); } } catch (e) {} }
+function lock(status) {
+  document.body.classList.add("locked");
+  $("pinMsg").textContent = status === 429 ? "Çok fazla yanlış deneme. 5 dakika sonra tekrar deneyin."
+    : getPin() ? "PIN yanlış." : "";
+  setPin("");
 }
-function act(path, body) { post(path, body).then(show).catch(function () { $("st").textContent = "TV yanıt vermedi"; }); }
+function call(path, opts) {
+  opts = opts || {};
+  opts.headers = opts.headers || {};
+  opts.headers["X-ScreenCoach-Pin"] = getPin();
+  return fetch(path, opts).then(function (r) {
+    if (r.status === 401 || r.status === 429) { lock(r.status); throw new Error("pin"); }
+    document.body.classList.remove("locked");
+    return r.json();
+  });
+}
+$("pinGo").onclick = function () { setPin($("pin").value.replace(/\s+/g, "")); $("pin").value = ""; poll(); };
+$("pin").onkeydown = function (e) { if (e.key === "Enter") { $("pinGo").onclick(); } };
+
+function post(path, body) {
+  return call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+function act(path, body) {
+  post(path, body).then(show).catch(function (e) { if (e.message !== "pin") { $("st").textContent = "TV yanıt vermedi"; } });
+}
 
 $("go").onclick = function () {
   if (mode === "pomodoro") {
@@ -134,7 +170,7 @@ function show(s) {
   if (s.game && s.game.limit) { lines.push("Bugünkü oyun süresi: " + Math.round(s.game.used) + " / " + s.game.limit + " dk"); }
   $("st").innerHTML = lines.join("<br>");
 }
-function poll() { fetch("/api/state").then(function (r) { return r.json(); }).then(show).catch(function () {}); }
+function poll() { call("/api/state").then(show).catch(function () {}); }
 poll(); setInterval(poll, 5000);
 </script>
 </body>
