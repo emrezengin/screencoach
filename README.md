@@ -91,7 +91,8 @@ Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfas�
 1. [go2rtc](https://github.com/AlexxIT/go2rtc) ikili dosyasını `vision/bin/go2rtc` olarak koyun. Xiaomi kameralar için
    go2rtc'nin web arayüzünden (`http://127.0.0.1:1984`) Mi Home hesabıyla giriş yapın ve kamerayı `calisma` adıyla
    ekleyin. RTSP veren kameralarda `rtsp://…` adresi yeterlidir.
-2. `python3 -m venv vision/.venv && vision/.venv/bin/pip install ultralytics requests git+https://github.com/ultralytics/CLIP.git`
+2. `python3 -m venv vision/.venv && vision/.venv/bin/pip install ultralytics requests python-miio samsungtvws git+https://github.com/ultralytics/CLIP.git`
+   (`python-miio` kamerayı geri çevirmek, `samsungtvws` TV'yi kapatmak için; `vision/install-agent.sh` hepsini kendi kurar)
 3. `vision/.env.example` dosyasını `vision/.env` olarak kopyalayıp TV adresini ve kuralları yazın.
 4. `vision/start.sh --verbose` ile elle başlatın ya da `vision/install-agent.sh` ile Mac açılışında kendiliğinden
    başlayan bir LaunchAgent olarak kurun (macOS arka plan programlarının Belgeler klasörünü okumasına izin vermediği için
@@ -156,7 +157,7 @@ Tüm `/api/` istekleri `X-ScreenCoach-Pin: <PIN>` başlığı ister (TV'nin kend
 | Yöntem | Yol | Gövde (JSON) |
 | --- | --- | --- |
 | `GET` | `/api/state` | — |
-| `POST` | `/api/start` | `{"message": "Uyku vaktine", "minutes": 30, "mode": "corner" \| "card", "source": "hdmi" \| "tv"}` |
+| `POST` | `/api/start` | `{"message": "Uyku vaktine", "minutes": 30, "mode": "corner" \| "card", "source": "hdmi" \| "tv"}`; isteğe bağlı: `"style": "big" \| "small"`, `"powerOff": true`, `"nextStep": "Dişler → kitap → uyku"`, `"label"` (kart başlığı), `"finalText"` (bitiş metni), `"cardSeconds": 15`, `"stay": true` (sayaçsız kart kapanmaz) |
 | `POST` | `/api/start` (ders) | `{"mode": "pomodoro", "message": "Odaklan!", "work": 25, "shortBreak": 5, "longBreak": 15, "rounds": 4}` |
 | `POST` | `/api/pause` / `/api/resume` | — (yalnızca ders modunda) |
 | `POST` | `/api/nudge` | `{"kind": "absent" \| "phone" \| "sleep", "text": "isteğe bağlı", "anytime": false}` (`anytime` olmadan yalnızca ders bölümünde gösterilir) |
@@ -164,11 +165,19 @@ Tüm `/api/` istekleri `X-ScreenCoach-Pin: <PIN>` başlığı ister (TV'nin kend
 | `POST` | `/api/game-status` | `{"used": 20, "limit": 60}` (telefon sayfasında gösterilir) |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |
+| `POST` | `/api/last-round` | `{"action": "ask" \| "approve" \| "deny"}` (`ask` TV kumandasından, diğerleri telefondan); yanıt `{"ok": true}` |
+| `POST` | `/api/dismiss` | `{"id": 3}` (TV ekranı kapatılabilen bir kartı kapatırken gönderir) |
+| `POST` | `/api/near` | `{"on": true}` (izleyici: çocuk ekrana fazla yakın; 15 sn yenilenmezse kendiliğinden kalkar) |
+| `POST` | `/api/near-calibrate` | — (telefon: yakınlık ayarı iste) |
+| `POST` | `/api/near-calibrated` | `{"ok": true, "text": "Yakınlık ayarı kaydedildi ✓"}` (izleyicinin yanıtı) |
+| `POST` | `/api/hide-ui` | — (izleyici servisi uyandırmak için uygulamayı açtıysa ekran kendini kapatır) |
+
+Geçersiz gövde `400`, bilinmeyen yol `404` döner. `GET /api/photo` yalnızca TV'nin kendisine (127.0.0.1) yanıt verir.
 
 `minutes: 0` sayaçsız tek bir mesaj kartı gösterir. Örnek:
 
 ```sh
-curl -X POST -H 'Content-Type: application/json' \
+curl -X POST -H 'Content-Type: application/json' -H 'X-ScreenCoach-Pin: PIN' \
   -d '{"message":"Uyku vaktine","minutes":20,"mode":"corner","source":"hdmi"}' \
   http://TV_IP:8899/api/start
 ```
@@ -183,7 +192,9 @@ app/
   service/page.html   Telefon kontrol sayfası
 tools/make_icon.py    Uygulama simgesini üretir
 tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
+tools/set-pin.sh      Telefon sayfasının PIN'ini yazar (app/service/pin.txt ve vision/.env; ikisi de git dışı)
 vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
+vision/tv_power.py    TV'yi Mac'ten yerel ağ üzerinden kapatır (pair / status / off)
 vision/start.sh       go2rtc + izleyiciyi başlatır
 vision/install-agent.sh  İzleyiciyi Mac açılışında başlayan LaunchAgent olarak kurar / günceller
 vision/make_sounds.sh    Kamera hoparlörü için zil + Türkçe sesli mesaj dosyalarını üretir

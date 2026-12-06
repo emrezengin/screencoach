@@ -14,7 +14,7 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 
 1. [x] **Telefon sayfasına PIN.**
    Kabul: PIN'siz istek `401` alır; doğru PIN telefonda hatırlanır; 5 yanlışta 5 dk kilit; TV ekranı ve loopback etkilenmez; izleyici (Mac) bir anahtarla çalışmaya devam eder.
-2. [x] **TV'yi Mac'ten kapatma denemesi** (`KEY_POWEROFF`, yerel WebSocket).
+2. [x] **TV'yi Mac'ten kapatma denemesi** (`KEY_POWER`, yalnızca TV açıkken; yerel WebSocket).
    Kabul: TV bir kez izin ister; sonra `vision/tv_power.py off` TV'yi kapatır (test edildi ✓). Uzaktan açma çalışmıyor (standby'da KEY_POWER etkisiz).
 3. [x] **"Bu maçı bitir" (tek seferlik son tur).**
    Kabul: süre bitince ekranda "Son tur ister misin?" çıkar; telefondan onaylanınca en fazla 10 dk eklenir; günde bir kez.
@@ -32,7 +32,7 @@ sessizce bozulmaması (16-19), sonra sürenin doğru ölçülmesi (7, 20, 21), s
 en son hız (8). **Dosyadaki sıra çalışma sırasıdır**; 7-9 eski numaralarını korur. Dayanak: 6 Aralık 2026 kalite
 denetimi.
 
-16. [ ] **Belgeleri koda eşitle.** README curl örneğine PIN başlığı, eksik API yolları ve `/api/start` alanları,
+16. [x] **Belgeleri koda eşitle.** README curl örneğine PIN başlığı, eksik API yolları ve `/api/start` alanları,
     eksik Python paketleri, "Yapı" bölümü; PLAN'daki `KEY_POWEROFF` → `KEY_POWER`.
     Kabul: README'deki her yol ve alan `index.js`'te var; curl örneği PIN açıkken `200` döner. Canlı test: yok.
 17. [ ] **Test altyapısı** (`node --test` + `python -m unittest`, yeni bağımlılık yok). Servise küçük bir test
