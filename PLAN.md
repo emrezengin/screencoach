@@ -49,7 +49,16 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 - Yüz tanıma, ses kaydı, görüntünün buluta gitmesi
 - SmartThings gibi bulut API'leri (yalnızca başka yol kalmazsa, kullanıcı onayıyla)
 
+## Öğrenilenler
+
+- 6 Aralık 2026 denetimi: TV'deki API PIN'siz açıktı (`pin.txt` ve `SCREENCOACH_PIN` boş; PIN'siz
+  `GET /api/state` → `200`). Kod PIN'i destekliyor ama PIN hiç ayarlanmamış.
+- Context7'de ps5-mqtt kaydı yok; adım 7 ezberden değil, evdeki ağda keşif denemesiyle başlar.
+- İzleyici günlüğündeki hataların tamamı bozuk kamera karesi ("frame error"); çökme yok.
+
 ## Açık kontroller
+
+- [ ] **PIN ayarlanmadı:** `tools/set-pin.sh` → TV uygulamasını yeniden kur → `vision/install-agent.sh`
 
 - [ ] Kumanda ve telefon tespiti canlı test edilmedi
 - [ ] Kameranın geri çevirmeden sonra koltuğa baktığı teyit edilmedi
