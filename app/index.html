@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Uyku Vakti</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #070a1c; color: #f2f3ff;
+    font-family: "SamsungOneUI", "Samsung Sans", sans-serif; }
+  /* Corner mode: the page is transparent and the TV input (PlayStation) plays behind it. */
+  body.corner, html.corner { background: transparent; }
+  body.corner .full { display: none; }
+  .badge { display: none; position: absolute; right: 48px; top: 40px; padding: 16px 28px 16px 22px; border-radius: 22px;
+    background: rgba(10, 14, 40, .78); color: #fff; font-size: 38px; font-weight: 600; align-items: center; }
+  body.corner .badge { display: flex; }
+  .badge .dot { width: 34px; height: 34px; border-radius: 50%; box-shadow: -9px 5px 0 0 #ffe9a8; margin: 0 22px 0 16px; transform: rotate(-12deg); }
+  .badge b { font-size: 52px; margin-left: 16px; font-variant-numeric: tabular-nums; }
+  .badge.warn { background: rgba(170, 90, 0, .85); }
+  .badge.alarm { background: rgba(190, 20, 40, .9); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+
+  .sky { position: absolute; inset: 0; background: radial-gradient(1200px 700px at 75% 15%, #24306b 0%, #0b1030 55%, #070a1c 100%); }
+  .moon { position: absolute; right: 230px; top: 140px; width: 220px; height: 220px; border-radius: 50%;
+    box-shadow: -46px 26px 0 0 #ffe9a8; transform: rotate(-12deg); }
+  .star { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: .7; }
+  .wrap { position: absolute; left: 160px; top: 0; bottom: 0; width: 1300px; display: flex; flex-direction: column; justify-content: center; }
+  .label { font-size: 40px; letter-spacing: 4px; text-transform: uppercase; color: #9aa4ff; margin-bottom: 24px; }
+  .msg { font-size: 96px; font-weight: 700; line-height: 1.12; }
+  .count { margin-top: 56px; font-size: 64px; color: #c9ceff; }
+  .count b { font-size: 150px; color: #fff; font-variant-numeric: tabular-nums; display: block; line-height: 1; margin-top: 10px; }
+  .bar { margin-top: 48px; height: 16px; width: 1000px; border-radius: 8px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #8f7bff, #ffd98a); border-radius: 8px; }
+  .hint { position: absolute; left: 160px; bottom: 70px; font-size: 32px; color: #7f88c8; }
+  .hidden { display: none; }
+  /* Last 10 seconds: the whole screen flashes red, with the seconds in the middle. */
+  .edge { display: none; position: absolute; inset: 0; background: rgba(225, 10, 35, .72); pointer-events: none; z-index: 10;
+    animation: blink .5s steps(1, end) infinite; align-items: center; justify-content: center;
+    color: #fff; font-size: 420px; font-weight: 800; text-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
+  body.last10 .edge { display: flex; }
+  .badge { z-index: 11; }
+  @keyframes blink { 50% { opacity: 0; } }
+</style>
+</head>
+<body>
+<div class="full">
+  <div class="sky" id="sky"></div>
+  <div class="moon"></div>
+  <div class="wrap">
+    <div class="label" id="label">Uyku vakti</div>
+    <div class="msg" id="msg"></div>
+    <div class="count" id="count"><span id="countText">Kalan süre</span><b id="clock">--:--</b></div>
+    <div class="bar" id="bar"><i id="fill" style="width:100%"></i></div>
+  </div>
+  <div class="hint" id="hint"></div>
+</div>
+<div class="edge" id="edge"></div>
+<div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
+<script>
+(function () {
+  var API = "http://127.0.0.1:8899";
+  var $ = function (id) { return document.getElementById(id); };
+  var cardId = 0;
+  var total = 0;
+  var offset = 0;
+  var last = null;
+  var leaving = false;
+  var videoOn = false;
+
+  for (var i = 0; i < 40; i++) {
+    var s = document.createElement("div");
+    s.className = "star";
+    s.style.left = Math.round(Math.random() * 1920) + "px";
+    s.style.top = Math.round(Math.random() * 700) + "px";
+    s.style.opacity = (0.3 + Math.random() * 0.6).toFixed(2);
+    $("sky").appendChild(s);
+  }
+
+  // Alert beep generated with Web Audio (no sound file needed).
+  var audio = null;
+  var lastBeep = -1;
+  function beep(long) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") { audio.resume(); }
+      var t = audio.currentTime;
+      var tones = long ? [[880, 0, 0.9]] : [[988, 0, 0.12], [740, 0.16, 0.12]];
+      tones.forEach(function (tone) {
+        var osc = audio.createOscillator();
+        var gain = audio.createGain();
+        osc.type = "square";
+        osc.frequency.value = tone[0];
+        gain.gain.setValueAtTime(0.0001, t + tone[1]);
+        gain.gain.exponentialRampToValueAtTime(0.35, t + tone[1] + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + tone[1] + tone[2]);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(t + tone[1]);
+        osc.stop(t + tone[1] + tone[2] + 0.02);
+      });
+    } catch (e) { /* no audio output */ }
+  }
+
+  function setLast10(on) {
+    var has = document.body.classList.contains("last10");
+    if (on !== has) { document.body.classList.toggle("last10", on); }
+  }
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function mmss(ms) { var sec = Math.ceil(Math.max(0, ms) / 1000); return pad(Math.floor(sec / 60)) + ":" + pad(sec % 60); }
+
+  // Show the chosen input full screen behind the page: "hdmi" (game console) or "tv" (broadcast).
+  var videoType = "";
+  function videoShow(want) {
+    if (videoOn && videoType === want) { return; }
+    videoOn = true;
+    videoType = want;
+    try {
+      tizen.systeminfo.getPropertyValue("VIDEOSOURCE", function (v) {
+        var type = want === "tv" ? "TV" : "HDMI";
+        var src = null;
+        try { src = tizen.tvwindow.getSource("MAIN"); } catch (e) { /* no current source */ }
+        if (!src || src.type !== type) {
+          src = (v.connected || []).filter(function (c) { return c.type === type; })[0] || src || (v.connected || [])[0];
+        }
+        var show = function () {
+          tizen.tvwindow.show(function () {}, function () { videoOn = false; }, ["0px", "0px", "1920px", "1080px"], "MAIN", "BEHIND");
+        };
+        if (src) { tizen.tvwindow.setSource(src, show, show, "MAIN"); } else { show(); }
+      }, function () { videoOn = false; });
+    } catch (e) { videoOn = false; }
+  }
+  function videoHide() {
+    if (!videoOn) { return; }
+    videoOn = false;
+    try { tizen.tvwindow.hide(function () {}, function () {}, "MAIN"); } catch (e) { /* already hidden */ }
+  }
+
+  function setCorner(on, source) {
+    document.documentElement.classList.toggle("corner", on);
+    document.body.classList.toggle("corner", on); // keep other classes such as last10
+    if (on) { videoShow(source || "hdmi"); } else { videoHide(); }
+  }
+
+  function leave() {
+    if (leaving) { return; }
+    leaving = true;
+    videoHide();
+    try { tizen.application.getCurrentApplication().exit(); } catch (e) { leaving = false; }
+  }
+
+  function dismiss() {
+    var done = function () { leave(); };
+    fetch(API + "/api/dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: cardId }) })
+      .then(done, done);
+  }
+
+  function full(label, message, clock) {
+    setCorner(false);
+    $("label").textContent = label;
+    $("msg").textContent = message;
+    $("count").className = clock ? "count" : "count hidden";
+    $("bar").className = clock ? "bar" : "bar hidden";
+  }
+
+  function render(s) {
+    last = s;
+    offset = s.serverNow - Date.now();
+    var card = s.card;
+    if (!card) {
+      if (cardId) { leave(); return; }
+      full("Uyku Vakti", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
+      $("hint").textContent = "Çıkmak için Geri tuşuna basın";
+      return;
+    }
+    if (card.id !== cardId) {
+      cardId = card.id;
+      if (s.end) { total = Math.max(total, s.left); }
+    }
+    if (card.kind === "corner") {
+      setCorner(true, s.source);
+      $("badgeText").textContent = s.message || "Uyku vaktine";
+    } else if (card.kind === "final") {
+      full("Süre doldu", "İyi geceler! Hadi yatağa, televizyonu kapatalım.", false);
+      $("hint").textContent = "";
+    } else {
+      full("Uyku vakti", s.message || "Çocuklar, hadi uyku vakti!", !!s.end);
+      $("hint").textContent = "Kapatmak için OK veya Geri tuşuna basın";
+    }
+    tickClock();
+  }
+
+  function tickClock() {
+    var s = last;
+    if (!s || !s.card) { return; }
+    var t = Date.now() + offset;
+    if (s.card.until && t >= s.card.until) { leave(); return; }
+    if (s.card.kind === "final") { setLast10(false); return; }
+    if (!s.end) { return; }
+    var left = Math.max(0, s.end - t);
+    var secLeft = Math.ceil(left / 1000);
+    setLast10(left > 0 && left <= 10000);
+    if (left > 0 && left <= 10000) { $("edge").textContent = String(secLeft); }
+    if (left > 0 && left <= 10000 && secLeft !== lastBeep) {
+      lastBeep = secLeft;
+      beep(secLeft === 1);
+    }
+    $("clock").textContent = mmss(left);
+    $("badgeClock").textContent = mmss(left);
+    $("badge").className = "badge" + (left <= 60000 ? " alarm" : left <= 300000 ? " warn" : "");
+    $("fill").style.width = (total ? Math.max(0, Math.min(100, left / total * 100)) : 100).toFixed(1) + "%";
+  }
+
+  function poll() {
+    if (document.hidden) { return; }
+    fetch(API + "/api/state").then(function (r) { return r.json(); }).then(render, function () {
+      if (!cardId) { $("msg").textContent = "Servis başlatılıyor…"; }
+    });
+  }
+
+  // TV mode: this app has the remote, so pass channel keys on to the tuner.
+  var CH_UP = 427, CH_DOWN = 428;
+  try { tizen.tvinputdevice.registerKey("ChannelUp"); tizen.tvinputdevice.registerKey("ChannelDown"); } catch (e) { /* keys unavailable */ }
+
+  document.addEventListener("keydown", function (e) {
+    if ((e.keyCode === CH_UP || e.keyCode === CH_DOWN) && last && last.source === "tv" && videoType === "tv") {
+      e.preventDefault();
+      var cb = { onsuccess: function () {}, onnosignal: function () {}, onprograminforeceived: function () {} };
+      try {
+        if (e.keyCode === CH_UP) { tizen.tvchannel.tuneUp(cb, function () {}, "ALL", "MAIN"); }
+        else { tizen.tvchannel.tuneDown(cb, function () {}, "ALL", "MAIN"); }
+      } catch (err) { /* tuner unavailable */ }
+      return;
+    }
+    // 13 = OK, 10009 = Back. In corner mode Back leaves; the service brings the counter back.
+    if (e.keyCode === 13 || e.keyCode === 10009) {
+      e.preventDefault();
+      var kind = last && last.card && last.card.kind;
+      if (kind === "final" || (kind === "corner" && e.keyCode === 13)) { return; }
+      if (cardId && kind !== "corner") { dismiss(); } else { leave(); }
+    }
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { videoHide(); videoType = ""; } else { leaving = false; poll(); }
+  });
+
+  try {
+    tizen.application.launchAppControl(new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
+      "UykuVakt01.Servis", function () {}, function () {});
+  } catch (e) { /* the service also starts on boot */ }
+
+  poll();
+  setInterval(poll, 1000);
+  setInterval(tickClock, 250);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# Build output and signing material: never publish
+*.wgt
+*.p12
+*.pem
+*.crt
+*.key
+author.xml
+signature*.xml
+.sign/
+certs/
+
+# Local experiments
+unused/
+
+.DS_Store

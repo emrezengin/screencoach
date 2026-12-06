@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Uyku Vakti</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; background: #0d1024; color: #eef; margin: 0 auto; padding: 20px; max-width: 520px; }
+  h1 { font-size: 22px; margin: 4px 0 16px; }
+  label { display: block; font-size: 14px; color: #aab; margin: 16px 0 6px; }
+  input[type=number], textarea { width: 100%; box-sizing: border-box; font-size: 17px; padding: 12px; border-radius: 12px; border: 1px solid #334; background: #171b38; color: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { flex: 1; min-width: 60px; padding: 12px 0; border-radius: 12px; border: 1px solid #446; background: #1c2150; color: #fff; font-size: 16px; }
+  .chip.on { background: #6b5cff; border-color: #6b5cff; }
+  .seg { display: flex; border: 1px solid #446; border-radius: 12px; overflow: hidden; }
+  .seg button { flex: 1; padding: 12px 6px; border: 0; background: #1c2150; color: #ccd; font-size: 15px; }
+  .seg button.on { background: #6b5cff; color: #fff; }
+  .check { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 16px; }
+  .check input { width: 22px; height: 22px; }
+  button.main { width: 100%; margin-top: 20px; padding: 16px; font-size: 18px; border: 0; border-radius: 14px; background: #6b5cff; color: #fff; font-weight: 600; }
+  button.alt { width: 100%; margin-top: 10px; padding: 14px; font-size: 16px; border-radius: 14px; border: 1px solid #446; background: transparent; color: #ccd; }
+  .two { display: flex; gap: 10px; } .two button { flex: 1; }
+  #st { margin-top: 18px; padding: 14px; border-radius: 12px; background: #171b38; font-size: 15px; line-height: 1.5; }
+  small { color: #889; }
+</style>
+</head>
+<body>
+<h1>&#127769; Uyku Vakti</h1>
+
+<label>Nasıl görünsün?</label>
+<div class="seg" id="mode">
+  <button data-v="hdmi" class="on">&#127918; Oyun<br><small>PlayStation</small></button>
+  <button data-v="tv">&#128250; TV<br><small>yayın</small></button>
+  <button data-v="card">Tam ekran<br><small>YouTube vb.</small></button>
+</div>
+
+<label>Mesaj</label>
+<textarea id="msg" rows="2">Uyku vaktine</textarea>
+
+<label>Kalan süre (dakika)</label>
+<div class="row" id="chips"></div>
+<input id="min" type="number" inputmode="numeric" min="1" max="240" value="30" style="margin-top:8px">
+
+
+<button class="main" id="go">Başlat</button>
+<div class="two">
+  <button class="alt" id="plus5">+5 dk</button>
+  <button class="alt" id="stop">İptal et</button>
+</div>
+<button class="alt" id="now">Sadece mesaj göster (sayaçsız)</button>
+
+<div id="st">…</div>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var mode = "hdmi"; // hdmi | tv | card
+[].forEach.call(document.querySelectorAll("#mode button"), function (b) {
+  b.onclick = function () {
+    mode = b.getAttribute("data-v");
+    [].forEach.call(document.querySelectorAll("#mode button"), function (x) { x.classList.toggle("on", x === b); });
+    if ($("msg").value === "Uyku vaktine" || $("msg").value === "Çocuklar, hadi uyku vakti!") {
+      $("msg").value = mode === "card" ? "Çocuklar, hadi uyku vakti!" : "Uyku vaktine";
+    }
+  };
+});
+[10, 15, 20, 30, 45, 60].forEach(function (m) {
+  var b = document.createElement("button");
+  b.className = "chip"; b.textContent = m + " dk";
+  b.onclick = function () { $("min").value = m; mark(); };
+  $("chips").appendChild(b);
+});
+function mark() {
+  [].forEach.call(document.querySelectorAll(".chip"), function (b) { b.classList.toggle("on", b.textContent === $("min").value + " dk"); });
+}
+$("min").oninput = mark; mark();
+
+function post(path, body) {
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+    .then(function (r) { return r.json(); });
+}
+function act(path, body) { post(path, body).then(show).catch(function () { $("st").textContent = "TV yanıt vermedi"; }); }
+
+$("go").onclick = function () { act("/api/start", { message: $("msg").value, minutes: +$("min").value, mode: mode === "card" ? "card" : "corner", source: mode === "tv" ? "tv" : "hdmi" }); };
+$("now").onclick = function () { act("/api/start", { message: $("msg").value, minutes: 0, mode: "card" }); };
+$("plus5").onclick = function () { act("/api/extend", { minutes: 5 }); };
+$("stop").onclick = function () { act("/api/stop"); };
+
+function fmt(ms) { var s = Math.ceil(ms / 1000), m = Math.floor(s / 60), x = s % 60; return m + " dk " + (x < 10 ? "0" : "") + x + " sn"; }
+function show(s) {
+  var lines = [];
+  if (s.finished) { lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk."); }
+  else if (s.end) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı."); }
+  else { lines.push("Aktif sayaç yok."); }
+  $("st").innerHTML = lines.join("<br>");
+}
+function poll() { fetch("/api/state").then(function (r) { return r.json(); }).then(show).catch(function () {}); }
+poll(); setInterval(poll, 5000);
+</script>
+</body>
+</html>
