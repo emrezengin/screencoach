@@ -1,6 +1,6 @@
 // Renders the TV screen (app/index.html) in desktop Chrome at 1920x1080 for README screenshots.
 // A mock of the TV service answers on 127.0.0.1:8899 with a fixed state, and a tiny stub stands in
-// for the Tizen API. Usage: node tools/preview.mjs <work|break|done|corner> <out.png>
+// for the Tizen API. Usage: node tools/preview.mjs <work|break|done|corner|nudge> <out.png>
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -17,6 +17,7 @@ for (let i = 1; i <= 4; i++) {
 }
 const elapsed = {
   work: 30 * MIN + 10 * MIN + 18000, // 2nd round, 14:42 left
+  nudge: 30 * MIN + 10 * MIN + 18000,
   break: 25 * MIN + 2 * MIN + 35000, // first short break, 2:25 left
   done: 115 * MIN,
 }[scene];
@@ -28,7 +29,8 @@ function state() {
       pomo: null, card: { id: 2, kind: "corner", until: 0 } };
   }
   return { ...base, mode: "pomodoro", message: "Odaklan, sen yaparsın!", end: 0, left: 0,
-    pomo: { segments, rounds: 4, elapsed, paused: false, done: scene === "done" }, card: { id: 2, kind: "pomodoro", until: 0 } };
+    pomo: { segments, rounds: 4, elapsed, paused: false, done: scene === "done" }, card: { id: 2, kind: "pomodoro", until: 0 },
+    nudge: scene === "nudge" ? { id: 1, kind: "phone", text: "Telefonu bırak, derse odaklan!", until: Date.now() + 20000 } : null };
 }
 
 let html = "";

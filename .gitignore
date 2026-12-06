@@ -13,3 +13,14 @@ certs/
 unused/
 
 .DS_Store
+
+# Camera watcher: downloaded tools, models and anything with account data
+vision/bin/
+vision/.venv/
+vision/*.pt
+vision/pip.log
+vision/go2rtc.yaml
+vision/.env
+vision/*.jpg
+vision/snapshots/
+vision/go2rtc.log

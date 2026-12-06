@@ -28,6 +28,7 @@ var state = {
   seq: 0,
   message: "",
   mode: "corner", // "corner" | "card" | "pomodoro"
+  nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
   end: 0, // countdown end (ms), 0 = no countdown
@@ -81,6 +82,7 @@ function showCard(kind, seconds) {
 
 function reset() {
   state.pomo = null;
+  state.nudge = null;
   state.end = 0;
   state.pending = [];
   state.finalShown = false;
@@ -161,6 +163,37 @@ function pomoTotal(p) {
   return p.segments.reduce(function (sum, seg) { return sum + seg.ms; }, 0);
 }
 
+var NUDGE_SECONDS = 20;
+var NUDGE_TEXT = {
+  absent: "Masaya dön, ders zamanı!",
+  phone: "Telefonu bırak, derse odaklan!",
+  sleep: "Uyuma! Kalk, biraz esne ve devam et."
+};
+var nudgeSeq = 0;
+
+// Current pomodoro segment ("work", "short", "long") or "" when no study session is running.
+function pomoPhase() {
+  var p = state.pomo;
+  if (!p || p.done || p.pausedAt) { return ""; }
+  var elapsed = pomoElapsed(p);
+  for (var i = 0, acc = 0; i < p.segments.length; i++) {
+    acc += p.segments[i].ms;
+    if (elapsed < acc) { return p.segments[i].kind; }
+  }
+  return "";
+}
+
+// Warnings are shown only during a study block, never in breaks.
+function nudge(body) {
+  if (pomoPhase() !== "work") { return false; }
+  var kind = NUDGE_TEXT[body.kind] ? body.kind : "absent";
+  nudgeSeq += 1;
+  state.nudge = { id: nudgeSeq, kind: kind, text: String(body.text || NUDGE_TEXT[kind]).slice(0, 120),
+    until: now() + NUDGE_SECONDS * 1000 };
+  launchUi(); // bring the study screen back if it was closed
+  return true;
+}
+
 function startPomodoro(body) {
   state.mode = "pomodoro";
   state.message = String(body.message || "").slice(0, 200);
@@ -232,6 +265,8 @@ function snapshot() {
     end: state.end,
     left: state.end ? Math.max(0, state.end - now()) : 0,
     finished: state.finalShown,
+    phase: pomoPhase(),
+    nudge: state.nudge && state.nudge.until > now() ? state.nudge : null,
     pomo: state.pomo ? {
       segments: state.pomo.segments,
       rounds: state.pomo.rounds,
@@ -283,7 +318,7 @@ function handle(req, res) {
     return send(res, 200, "text/html; charset=utf-8", PAGE);
   }
   if (req.method === "GET" && path === "/api/state") { return json(res, 200, snapshot()); }
-  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume"];
+  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -292,6 +327,7 @@ function handle(req, res) {
       else if (path === "/api/extend") { extend(body.minutes); }
       else if (path === "/api/pause") { pause(true); }
       else if (path === "/api/resume") { pause(false); }
+      else if (path === "/api/nudge") { return json(res, 200, { shown: nudge(body), phase: pomoPhase() }); }
       else { dismiss(Number(body.id) || 0); }
       json(res, 200, snapshot());
     });

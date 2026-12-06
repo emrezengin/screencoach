@@ -66,6 +66,15 @@
   .pomo.isPaused .ring { opacity: .45; }
   .pomo .clockNow { position: absolute; right: 120px; bottom: 80px; font-size: 44px; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; }
 
+  /* Camera warning banner on the study screen. */
+  .nudge { display: none; position: absolute; left: 0; right: 0; top: 0; padding: 34px 120px; z-index: 12;
+    background: linear-gradient(90deg, #d7263d, #f46036); color: #fff; font-size: 64px; font-weight: 800;
+    box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: nudgeIn .4s ease-out, pulse2 1.2s ease-in-out .4s infinite; }
+  .nudge small { display: block; font-size: 34px; font-weight: 600; opacity: .85; margin-top: 6px; }
+  body.nudging .nudge { display: block; }
+  @keyframes nudgeIn { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+  @keyframes pulse2 { 50% { filter: brightness(1.18); } }
+
   /* Last 10 seconds: the whole screen flashes red, with the seconds in the middle. */
   .edge { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(225, 10, 35, .72); pointer-events: none; z-index: 10;
     animation: blink .5s steps(1, end) infinite; align-items: center; justify-content: center;
@@ -112,6 +121,7 @@
   <div class="paused">DURAKLATILDI</div>
   <div class="clockNow" id="pClock"></div>
 </div>
+<div class="nudge" id="nudge"><span id="nudgeText"></span><small>Kamera ders sırasında masayı kontrol ediyor</small></div>
 <div class="edge" id="edge"></div>
 <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
 <script>
@@ -192,8 +202,21 @@
 
   function minutesText(ms) { return Math.round(ms / 60000) + " dk"; }
 
+  var lastNudge = 0;
+  function renderNudge(s) {
+    var n = s.nudge;
+    var t = Date.now() + offset;
+    var on = !!(n && n.until > t);
+    document.body.classList.toggle("nudging", on);
+    if (on) {
+      $("nudgeText").textContent = n.text;
+      if (n.id !== lastNudge) { lastNudge = n.id; beep(false); setTimeout(function () { beep(false); }, 400); }
+    }
+  }
+
   function renderPomodoro(s) {
     var p = s.pomo;
+    renderNudge(s);
     if (!p) { return; }
     var elapsed = p.paused ? p.elapsed : p.elapsed + (Date.now() + offset - s.serverNow);
     var segs = p.segments;
