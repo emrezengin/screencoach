@@ -56,6 +56,10 @@ kaydedilmez ve dışarı gönderilmez; TV'ye yalnızca kısa komutlar gider. TV 
 olarak söylenir; sesler macOS'un çevrimdışı Türkçe sesiyle (`say -v Yelda`) `vision/make_sounds.sh` tarafından üretilir.
 Oyun sırasında her 30 dakikada bir ve son 5 dakikada kalan süre iki kez sesli söylenir.
 
+**Anlık fotoğraf:** Uyarılarla, oyun başlarken ve kalan süre duyurularında kameranın o anki karesi TV'nin sol alt
+köşesinde 15 saniye boyunca polaroid gibi gösterilir ("Seni görüyorum!"). Kare yalnızca yerel ağda Mac'ten TV'ye gider,
+TV onu yalnızca kendisine (127.0.0.1) verir ve süre bitince bellekten siler. `PHOTO_ON_TV=0` ile kapatılabilir.
+
 TV'de de her uyarının kendi sesi vardır: telefon için hızlı tiz "bip-bip-bip", masaya dön için iki ton zil, uyuma için yükselen
 uyandırma notaları, oyun başlarken kısa neşeli iki nota, oyun süresi bitince alçalan "üzgün trombon".
 
@@ -125,6 +129,7 @@ modu ve süreyi seçip **Başlat**'a basın.
 | `POST` | `/api/start` (ders) | `{"mode": "pomodoro", "message": "Odaklan!", "work": 25, "shortBreak": 5, "longBreak": 15, "rounds": 4}` |
 | `POST` | `/api/pause` / `/api/resume` | — (yalnızca ders modunda) |
 | `POST` | `/api/nudge` | `{"kind": "absent" \| "phone" \| "sleep", "text": "isteğe bağlı", "anytime": false}` (`anytime` olmadan yalnızca ders bölümünde gösterilir) |
+| `POST` | `/api/photo` | `{"image": "<base64 JPEG>", "seconds": 15, "caption": "Seni görüyorum!"}` (görüntü yalnızca TV'nin kendisine verilir) |
 | `POST` | `/api/game-status` | `{"used": 20, "limit": 60}` (telefon sayfasında gösterilir) |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |

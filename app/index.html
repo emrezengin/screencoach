@@ -75,6 +75,16 @@
   @keyframes nudgeIn { from { transform: translateY(-100%); } to { transform: translateY(0); } }
   @keyframes pulse2 { 50% { filter: brightness(1.18); } }
 
+  /* Camera snapshot, shown like a polaroid in the lower-left corner. */
+  .photo { display: none; position: absolute; left: 70px; bottom: 70px; z-index: 13; padding: 18px 18px 70px;
+    background: #fff; border-radius: 10px; transform: rotate(-4deg); box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    animation: photoIn .5s ease-out; }
+  .photo img { display: block; width: 560px; height: 315px; object-fit: cover; border-radius: 4px; background: #ddd; }
+  .photo span { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #222;
+    font-size: 40px; font-weight: 700; }
+  body.photoOn .photo { display: block; }
+  @keyframes photoIn { from { transform: rotate(-14deg) scale(.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
+
   /* Last 10 seconds: the whole screen flashes red, with the seconds in the middle. */
   .edge { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(225, 10, 35, .72); pointer-events: none; z-index: 10;
     animation: blink .5s steps(1, end) infinite; align-items: center; justify-content: center;
@@ -122,6 +132,7 @@
   <div class="clockNow" id="pClock"></div>
 </div>
 <div class="nudge" id="nudge"><span id="nudgeText"></span><small id="nudgeSub">Kamera ders sırasında masayı kontrol ediyor</small></div>
+<div class="photo" id="photo"><img id="photoImg" alt=""><span id="photoCaption"></span></div>
 <div class="edge" id="edge"></div>
 <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
 <script>
@@ -201,6 +212,18 @@
   var REST_NOTES = ["Kalk, biraz esne ve su iç.", "Gözlerini dinlendir, pencereden uzağa bak.", "Biraz hareket et, sonra yeniden başlıyoruz."];
 
   function minutesText(ms) { return Math.round(ms / 60000) + " dk"; }
+
+  var lastPhoto = 0;
+  function renderPhoto(s) {
+    var p = s.photo;
+    var on = !!(p && p.until > Date.now() + offset);
+    if (on && p.id !== lastPhoto) {
+      lastPhoto = p.id;
+      $("photoImg").src = API + "/api/photo?id=" + p.id;
+      $("photoCaption").textContent = p.caption;
+    }
+    document.body.classList.toggle("photoOn", on);
+  }
 
   var lastNudge = 0;
   function renderNudge(s) {
@@ -389,6 +412,7 @@
       if (s.end) { total = Math.max(total, s.left); }
     }
     renderNudge(s);
+    renderPhoto(s);
     document.body.classList.toggle("pomoMode", card.kind === "pomodoro"); // not "pomo": that class hides
     if (card.kind === "pomodoro") {
       setCorner(false);

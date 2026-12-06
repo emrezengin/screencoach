@@ -17,6 +17,7 @@ Settings come from vision/.env (see .env.example). The daily game time is kept i
 """
 
 import argparse
+import base64
 import io
 import json
 import math
@@ -72,6 +73,8 @@ GAMEOVER_COOLDOWN_SECONDS = float(env("GAMEOVER_COOLDOWN_SECONDS", "1800"))
 GAME_ANNOUNCE_MINUTES = float(env("GAME_ANNOUNCE_MINUTES", "30"))  # say the time left every N minutes of play
 GAME_LAST_CALL_MINUTES = float(env("GAME_LAST_CALL_MINUTES", "5"))  # and once more when this much is left
 VOICE = env("VOICE", "Yelda")
+PHOTO_ON_TV = env("PHOTO_ON_TV", "1") == "1"  # show the camera snapshot on the TV with warnings and game start
+PHOTO_SECONDS = float(env("PHOTO_SECONDS", "15"))
 GAME_MESSAGE = "Oyun süresi"
 # Desk rules (study)
 ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
@@ -155,12 +158,14 @@ class Watcher:
         self.last_sent = {}
         self.last_tick = None
         self.reported = None
+        self.last_image = None
         self.announced_end = False
         self.next_announce = None
         self.last_call_done = False
 
     # ---- perception ----
     def analyse(self, image):
+        self.last_image = image
         w, h = image.size
         pose = self.pose(image, conf=PERSON_CONF, verbose=False)[0]
         people = []
@@ -197,9 +202,21 @@ class Watcher:
             print("TV error:", e, flush=True)
             return {}
 
+    def show_photo(self, caption):
+        """Sends a downscaled copy of the current frame to the TV (local network only, not stored)."""
+        if not PHOTO_ON_TV or self.last_image is None:
+            return
+        img = self.last_image.copy()
+        img.thumbnail((960, 540))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=75)
+        self.post("/api/photo", {"image": base64.b64encode(buf.getvalue()).decode(), "seconds": PHOTO_SECONDS,
+                                 "caption": caption})
+
     def warn(self, kind, text, now, cooldown, anytime=True):
         if now - self.last_sent.get(kind, 0) < cooldown:
             return
+        self.show_photo("Seni görüyorum!")
         r = self.post("/api/nudge", {"kind": kind, "text": text, "anytime": anytime})
         if r.get("shown"):
             self.last_sent[kind] = now
@@ -223,6 +240,7 @@ class Watcher:
             self.last_call_done = True
         if due:
             say_text("gameLeft", f"Oyun süresinin bitmesine {due} dakika kaldı.")
+            self.show_photo(f"Oyunun bitmesine {due} dk!")
             print(time.strftime("%H:%M:%S"), f"announced: {due} min left", flush=True)
 
     # ---- rules ----
@@ -260,6 +278,7 @@ class Watcher:
                                          "message": GAME_MESSAGE,
                                          "finalText": "Oyun süresi bitti! Kolu bırakma zamanı."})
                 speak("gameStart")
+                self.show_photo("Oyun başladı!")
                 print(time.strftime("%H:%M:%S"), f"game countdown started: {math.ceil(left)} min", flush=True)
                 self.controller.clear()
             elif now - self.last_sent.get("gameover", 0) >= GAMEOVER_COOLDOWN_SECONDS:

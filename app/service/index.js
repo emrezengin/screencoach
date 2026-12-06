@@ -19,8 +19,11 @@ var REMINDER_MINUTES = [30, 15, 10, 5, 2, 1]; // card mode: reminders at these m
 var STICKY_HIDDEN_MS = 10000; // corner mode: reopen the counter after it has been gone this long
 var STICKY_CHECK_MS = 3000;
 var MAX_BODY = 8192;
+var MAX_PHOTO_BODY = 600000; // one downscaled JPEG from the camera watcher, base64
 
 var server = null;
+var photoData = null; // Buffer, kept only while the photo is on screen
+var photoSeq = 0;
 var tickTimer = null;
 var stickyTimer = null;
 
@@ -31,6 +34,7 @@ var state = {
   label: "", // small heading on full-screen cards (default "Uyku vakti")
   finalText: "", // text of the time-is-up screen (default good-night text)
   game: null, // daily game time reported by the camera watcher: { used, limit } in minutes
+  photo: null, // camera snapshot shown on the TV: { id, caption, until } (the JPEG itself is in photoData)
   nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
@@ -94,6 +98,10 @@ function reset() {
 }
 
 function tick() {
+  if (state.photo && state.photo.until <= now()) {
+    state.photo = null;
+    photoData = null; // the picture is not kept after it has been shown
+  }
   if (state.pomo && !state.pomo.done && pomoElapsed(state.pomo) >= pomoTotal(state.pomo)) {
     state.pomo.done = true; // the done screen stays until stopped from the phone
   }
@@ -284,6 +292,7 @@ function snapshot() {
     label: state.label,
     finalText: state.finalText,
     game: state.game,
+    photo: state.photo && state.photo.until > now() ? state.photo : null,
     nudge: state.nudge && state.nudge.until > now() ? state.nudge : null,
     pomo: state.pomo ? {
       segments: state.pomo.segments,
@@ -311,12 +320,13 @@ function send(res, code, type, text) {
 
 function json(res, code, value) { send(res, code, "application/json; charset=utf-8", JSON.stringify(value)); }
 
-function readBody(req, done) {
+function readBody(req, done, limit) {
   var data = "";
   var tooBig = false;
+  var max = limit || MAX_BODY;
   req.on("data", function (chunk) {
     data += chunk;
-    if (data.length > MAX_BODY) { tooBig = true; req.destroy(); }
+    if (data.length > max) { tooBig = true; req.destroy(); }
   });
   req.on("end", function () {
     if (tooBig) { return done(null); }
@@ -336,6 +346,25 @@ function handle(req, res) {
     return send(res, 200, "text/html; charset=utf-8", PAGE);
   }
   if (req.method === "GET" && path === "/api/state") { return json(res, 200, snapshot()); }
+  // Camera snapshot: posted by the watcher on the Mac, readable only by the TV itself (loopback).
+  if (path === "/api/photo") {
+    var loopback = /127\.0\.0\.1$/.test(String(req.socket && req.socket.remoteAddress));
+    if (req.method === "GET") {
+      if (!loopback || !photoData) { return json(res, 404, { error: "no photo" }); }
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+      return res.end(photoData);
+    }
+    if (req.method === "POST") {
+      return readBody(req, function (body) {
+        if (!body || typeof body.image !== "string") { return json(res, 400, { error: "invalid photo" }); }
+        photoSeq += 1;
+        photoData = new Buffer(body.image, "base64");
+        var seconds = Math.max(5, Math.min(60, Number(body.seconds) || 15));
+        state.photo = { id: photoSeq, caption: String(body.caption || "Seni görüyorum!").slice(0, 80), until: now() + seconds * 1000 };
+        json(res, 200, { shown: true });
+      }, MAX_PHOTO_BODY);
+    }
+  }
   var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
