@@ -46,7 +46,13 @@ const stub = `<script>window.tizen={application:{getCurrentApplication:()=>({exi
 ApplicationControl:function(){},systeminfo:{getPropertyValue(){}},tvwindow:{show(){},hide(){},setSource(){},getSource(){}},
 tvinputdevice:{registerKey(){}},tvchannel:{}};</script>
 <style>html.corner{background:linear-gradient(135deg,#1d3557,#457b9d 40%,#e9c46a) !important}</style>`;
-html = readFileSync(join(root, "app/index.html"), "utf8").replace("<head>", "<head>" + stub);
+const source = readFileSync(join(root, "app/index.html"), "utf8");
+// Desktop Chrome draws CSS that the TV (Chromium 69) ignores; flag the known traps before rendering.
+const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
+for (const [pattern, name] of [[/(^|[;{\s])inset\s*:/, "inset"], [/(^|[;{\s])gap\s*:/, "gap"]]) {
+  if (pattern.test(css)) console.warn(`warning: app/index.html uses "${name}", which Tizen 5.5 (Chromium 69) does not support`);
+}
+html = source.replace("<head>", "<head>" + stub);
 
 // Chrome runs asynchronously so this process can keep answering the page's requests.
 execFile("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [

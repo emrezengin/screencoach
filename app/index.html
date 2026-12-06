@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Uyku Vakti</title>
 <style>
+  /* Tizen 5.5 runs Chromium 69: no `inset` shorthand and no flex `gap`; use top/right/bottom/left and margins. */
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #070a1c; color: #f2f3ff;
     font-family: "SamsungOneUI", "Samsung Sans", sans-serif; }
   /* Corner mode: the page is transparent and the TV input (PlayStation) plays behind it. */
@@ -18,7 +19,7 @@
   .badge.alarm { background: rgba(190, 20, 40, .9); animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { transform: scale(1.06); } }
 
-  .sky { position: absolute; inset: 0; background: radial-gradient(1200px 700px at 75% 15%, #24306b 0%, #0b1030 55%, #070a1c 100%); }
+  .sky { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(1200px 700px at 75% 15%, #24306b 0%, #0b1030 55%, #070a1c 100%); }
   .moon { position: absolute; right: 230px; top: 140px; width: 220px; height: 220px; border-radius: 50%;
     box-shadow: -46px 26px 0 0 #ffe9a8; transform: rotate(-12deg); }
   .star { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: .7; }
@@ -32,7 +33,7 @@
   .hint { position: absolute; left: 160px; bottom: 70px; font-size: 32px; color: #7f88c8; }
   .hidden { display: none; }
   /* ---- Pomodoro study screen ---- */
-  .pomo { display: none; position: absolute; inset: 0; overflow: hidden;
+  .pomo { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden;
     background: radial-gradient(1100px 800px at 28% 45%, #3a3d9e 0%, #1b1d5c 45%, #0c0d2b 100%); transition: background 1.2s; }
   body.pomoMode .pomo { display: block; }
   body.pomoMode .full, body.pomoMode .badge { display: none !important; }
@@ -52,8 +53,8 @@
   .pomo .phase { font-size: 40px; letter-spacing: 8px; text-transform: uppercase; color: rgba(255,255,255,.65); }
   .pomo h1 { margin: 14px 0 0; font-size: 120px; line-height: 1.02; font-weight: 800; }
   .pomo .note { margin-top: 30px; font-size: 50px; line-height: 1.25; color: rgba(255,255,255,.88); }
-  .pomo .dots { display: flex; gap: 22px; margin-top: 64px; align-items: center; }
-  .pomo .dot { width: 46px; height: 46px; border-radius: 50%; border: 5px solid rgba(255,255,255,.55); box-sizing: border-box; }
+  .pomo .dots { display: flex; margin-top: 64px; align-items: center; }
+  .pomo .dot { margin-right: 22px; width: 46px; height: 46px; border-radius: 50%; border: 5px solid rgba(255,255,255,.55); box-sizing: border-box; }
   .pomo .dot.fill { background: #ff6f61; border-color: #ff6f61; box-shadow: 0 0 22px rgba(255,111,97,.7); }
   .pomo .dot.now { border-color: #fff; box-shadow: 0 0 0 8px rgba(255,255,255,.15); }
   .pomo .rounds { margin-left: 16px; font-size: 40px; color: rgba(255,255,255,.75); }
@@ -66,7 +67,7 @@
   .pomo .clockNow { position: absolute; right: 120px; bottom: 80px; font-size: 44px; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; }
 
   /* Last 10 seconds: the whole screen flashes red, with the seconds in the middle. */
-  .edge { display: none; position: absolute; inset: 0; background: rgba(225, 10, 35, .72); pointer-events: none; z-index: 10;
+  .edge { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(225, 10, 35, .72); pointer-events: none; z-index: 10;
     animation: blink .5s steps(1, end) infinite; align-items: center; justify-content: center;
     color: #fff; font-size: 420px; font-weight: 800; text-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
   body.last10 .edge { display: flex; }
@@ -244,7 +245,6 @@
     }
     $("pDots").innerHTML = html;
     $("pDots").style.display = "flex";
-    $("pDots").style.gap = "22px";
     $("pRounds").textContent = filled + " / " + total;
   }
 
