@@ -582,10 +582,17 @@ class Revive:
         print(time.strftime("%H:%M:%S"), "ScreenCoach service did not start", flush=True)
 
 
-def grab():
-    r = requests.get(FRAME_URL, timeout=20)
-    r.raise_for_status()
-    return Image.open(io.BytesIO(r.content)).convert("RGB")
+def grab(tries=3):
+    """One camera frame. go2rtc sometimes answers with a broken image while the camera link resets: retry."""
+    for attempt in range(tries):
+        r = requests.get(FRAME_URL, timeout=20)
+        r.raise_for_status()
+        try:
+            return Image.open(io.BytesIO(r.content)).convert("RGB")
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.7)
 
 
 def run(args):
@@ -620,6 +627,8 @@ def run(args):
             continue
         w.step(found, tv, time.time())
         too_close = near.step(found, tv, w.post)
+        if too_close or (found.get("big") and found["big"][2] >= 0.4):
+            aim.away_since = None  # someone close to the camera hides the view; that is not the camera turning
         if args.verbose:
             print(time.strftime("%H:%M:%S"), found, f"game {w.day.used:.1f}/{GAME_LIMIT_MINUTES:g}", flush=True)
         # Check faster while someone is near the screen or a calibration is waiting.
