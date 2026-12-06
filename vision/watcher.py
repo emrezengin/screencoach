@@ -545,6 +545,43 @@ class PowerOff:
         print(time.strftime("%H:%M:%S"), "TV power-off:", "done" if ok else "not done", flush=True)
 
 
+UI_APP = "ScrnCoach1.Screen"
+
+
+class Revive:
+    """After the TV comes back from standby its ScreenCoach service may not be running, so the phone page
+    does not open. When the TV is on but the service does not answer, start the app (that starts the
+    service), then tell the service to close the screen again."""
+
+    def __init__(self):
+        self.host = TV_URL.split("//")[-1].split(":")[0].split("/")[0]
+        self.misses = 0
+        self.last_try = 0
+
+    def check(self, now):
+        import tv_power
+        if tv_power.power_state(self.host) != "on":
+            self.misses = 0
+            return
+        self.misses += 1
+        if self.misses < 2 or now - self.last_try < 120:
+            return
+        self.last_try = now
+        try:
+            requests.post(f"http://{self.host}:8001/api/v2/applications/{UI_APP}", timeout=5)
+        except requests.RequestException as e:
+            print("app launch error:", e, flush=True)
+            return
+        for _ in range(15):
+            time.sleep(2)
+            if tv_state() is not None:
+                requests.post(TV_URL + "/api/hide-ui", json={}, headers=TV_HEADERS, timeout=5)
+                print(time.strftime("%H:%M:%S"), "ScreenCoach service restarted", flush=True)
+                self.misses = 0
+                return
+        print(time.strftime("%H:%M:%S"), "ScreenCoach service did not start", flush=True)
+
+
 def grab():
     r = requests.get(FRAME_URL, timeout=20)
     r.raise_for_status()
@@ -556,6 +593,7 @@ def run(args):
     aim = Aim()
     power = PowerOff()
     near = Near(HERE / "near.json")
+    revive = Revive()
     if aim.device:
         aim.recenter(time.time(), "start")  # begin from the centre so the reference is the normal view
     if args.image:
@@ -565,8 +603,10 @@ def run(args):
     while True:
         tv = tv_state()
         if tv is None:
-            time.sleep(30)  # TV off or unreachable: the camera is not read
+            revive.check(time.time())  # TV on but ScreenCoach not answering: start it
+            time.sleep(15)  # TV off or unreachable: the camera is not read
             continue
+        revive.misses = 0
         power.check(tv)
         try:
             frame = grab()

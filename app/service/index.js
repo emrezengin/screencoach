@@ -45,6 +45,7 @@ var state = {
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   near: null, // child too close to the screen, reported by the camera watcher: { since, until }
   nearCalibrate: null, // calibration request from the phone: { id, result: null | { ok, text } }
+  hideUi: 0, // set by the watcher after it started the app only to wake this service: the screen closes itself
   style: "big", // warnings: "big" (5 min / 1 min colours, red last 10 s, reminder cards) | "small" (calm, no countdown)
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
   end: 0, // countdown end (ms), 0 = no countdown
@@ -386,6 +387,7 @@ function snapshot() {
     nextStep: state.nextStep,
     near: !!(state.near && state.near.until > now()),
     nearCalibrate: state.nearCalibrate,
+    hideUi: state.hideUi,
     phase: pomoPhase(),
     label: state.label,
     finalText: state.finalText,
@@ -467,7 +469,7 @@ function handle(req, res) {
       }, MAX_PHOTO_BODY);
     }
   }
-  var actions = ["/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
+  var actions = ["/api/hide-ui", "/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -479,6 +481,7 @@ function handle(req, res) {
       else if (path === "/api/game-status") {
         state.game = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
       }
+      else if (path === "/api/hide-ui") { state.hideUi = now(); }
       else if (path === "/api/near") { near(body.on === true || body.on === "true"); }
       else if (path === "/api/near-calibrate") { nearCalibrateSeq += 1; state.nearCalibrate = { id: nearCalibrateSeq, result: null }; }
       else if (path === "/api/near-calibrated") {

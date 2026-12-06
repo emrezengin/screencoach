@@ -418,6 +418,7 @@
     if (!card) {
       if (s.near) { nearOpened = true; return; } // opened only to darken the screen
       if (nearOpened) { nearOpened = false; leave(); return; }
+      if (s.hideUi && s.serverNow - s.hideUi < 20000) { leave(); return; } // started only to wake the service
       if (cardId) { leave(); return; }
       full("ScreenCoach", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
       $("hint").textContent = "Çıkmak için Geri tuşuna basın";
