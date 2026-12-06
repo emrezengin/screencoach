@@ -14,6 +14,9 @@ for f in .env go2rtc.yaml yolo11n.pt yolo11n-pose.pt yolov8s-worldv2.pt; do
   [ -f "$SRC/$f" ] && cp "$SRC/$f" "$RT/"
 done
 [ -f "$SRC/../weights/clip/ViT-B-32.pt" ] && mkdir -p "$RT/weights/clip" && cp -n "$SRC/../weights/clip/ViT-B-32.pt" "$RT/weights/clip/" || true
+# Speaker sounds go to a path without spaces (go2rtc hands it to ffmpeg on a command line).
+[ -d "$SRC/sounds" ] || "$SRC/make_sounds.sh"
+mkdir -p "$HOME/Library/Caches/UykuVakti/sounds" && cp "$SRC"/sounds/*.wav "$HOME/Library/Caches/UykuVakti/sounds/"
 [ -f "$RT/state.json" ] || { [ -f "$SRC/state.json" ] && cp "$SRC/state.json" "$RT/"; } || true
 
 if [ ! -x "$RT/.venv/bin/python" ]; then
@@ -45,5 +48,9 @@ cat > "$PLIST" <<PLIST
 PLIST
 
 launchctl bootout "gui/$(id -u)/com.uykuvakti.watcher" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+# bootstrap right after bootout fails with "Bad request" while the old job is still going away; retry.
+for i in 1 2 3 4 5; do
+  sleep 2
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null && break
+done
 echo "installed: $RT (log: $RT/watcher.log)"

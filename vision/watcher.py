@@ -8,6 +8,9 @@ Runs on the Mac next to go2rtc, reads one camera frame every few seconds and app
   desk rules   during a Pomodoro work block: too few children in the desk zone (ABSENT_ENABLED) or a head
                resting on the desk (SLEEP_ENABLED); both are off when the camera watches the living room
 
+Each warning is also spoken through the camera's own speaker (go2rtc two-way audio): a chime and a Turkish
+message from vision/sounds/ (built by make_sounds.sh, copied to ~/Library/Caches/UykuVakti/sounds).
+
 Frames are processed in memory only and nothing leaves this Mac: the TV only receives short commands. With
 --debug, annotated frames are saved to vision/snapshots/ (git-ignored) to check the camera angle.
 Settings come from vision/.env (see .env.example). The daily game time is kept in vision/state.json.
@@ -18,8 +21,11 @@ import io
 import json
 import math
 import os
+import subprocess
 import sys
+import threading
 import time
+from urllib.parse import quote
 from collections import deque
 from datetime import date
 from pathlib import Path
@@ -46,6 +52,11 @@ load_env(HERE / ".env")
 env = os.environ.get
 TV_URL = env("TV_URL", "http://TV_IP:8899").rstrip("/")
 FRAME_URL = env("FRAME_URL", "http://127.0.0.1:1984/api/frame.jpeg?src=calisma")
+GO2RTC = env("GO2RTC_URL", "http://127.0.0.1:1984")
+CAMERA = env("CAMERA_STREAM", "calisma")
+SPEAKER = env("CAMERA_SPEAKER", "1") == "1"
+# go2rtc passes the path to ffmpeg on a command line, so keep it free of spaces.
+SOUNDS_DIR = Path(env("SOUNDS_DIR", str(Path.home() / "Library/Caches/UykuVakti/sounds")))
 INTERVAL = float(env("INTERVAL_SECONDS", "5"))
 PERSON_CONF = float(env("PERSON_CONFIDENCE", "0.45"))
 PHONE_CONF = float(env("PHONE_CONFIDENCE", "0.35"))
@@ -58,6 +69,9 @@ PHONE_COOLDOWN_SECONDS = float(env("PHONE_COOLDOWN_SECONDS", "600"))
 GAME_LIMIT_MINUTES = float(env("GAME_LIMIT_MINUTES", "60"))
 CONTROLLER_HITS = int(env("CONTROLLER_HITS", "3"))  # frames out of the last 5
 GAMEOVER_COOLDOWN_SECONDS = float(env("GAMEOVER_COOLDOWN_SECONDS", "1800"))
+GAME_ANNOUNCE_MINUTES = float(env("GAME_ANNOUNCE_MINUTES", "30"))  # say the time left every N minutes of play
+GAME_LAST_CALL_MINUTES = float(env("GAME_LAST_CALL_MINUTES", "5"))  # and once more when this much is left
+VOICE = env("VOICE", "Yelda")
 GAME_MESSAGE = "Oyun süresi"
 # Desk rules (study)
 ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
@@ -141,6 +155,9 @@ class Watcher:
         self.last_sent = {}
         self.last_tick = None
         self.reported = None
+        self.announced_end = False
+        self.next_announce = None
+        self.last_call_done = False
 
     # ---- perception ----
     def analyse(self, image):
@@ -186,7 +203,27 @@ class Watcher:
         r = self.post("/api/nudge", {"kind": kind, "text": text, "anytime": anytime})
         if r.get("shown"):
             self.last_sent[kind] = now
+            speak(kind)
             print(time.strftime("%H:%M:%S"), "warning:", kind, flush=True)
+
+    def announce_game_time(self, tv):
+        """Every GAME_ANNOUNCE_MINUTES of play, and once at GAME_LAST_CALL_MINUTES left, say the time left twice."""
+        left = tv.get("left", 0) / 60000
+        if self.next_announce is None:
+            # First call in this countdown: schedule the next half-hour mark (and the last call).
+            self.next_announce = left - GAME_ANNOUNCE_MINUTES
+            self.last_call_done = left <= GAME_LAST_CALL_MINUTES
+            return
+        due = None
+        if self.next_announce > GAME_LAST_CALL_MINUTES and left <= self.next_announce:
+            due = round(left)
+            self.next_announce -= GAME_ANNOUNCE_MINUTES
+        elif not self.last_call_done and left <= GAME_LAST_CALL_MINUTES:
+            due = max(1, round(left))
+            self.last_call_done = True
+        if due:
+            say_text("gameLeft", f"Oyun süresinin bitmesine {due} dakika kaldı.")
+            print(time.strftime("%H:%M:%S"), f"announced: {due} min left", flush=True)
 
     # ---- rules ----
     def step(self, f, tv, now):
@@ -198,8 +235,16 @@ class Watcher:
         game_running = bool(tv.get("end")) and tv.get("message") == GAME_MESSAGE and not tv.get("finished")
         if game_running:
             self.day.add(dt / 60)
-        if tv.get("finished") and tv.get("message") == GAME_MESSAGE and self.day.remaining() > 0:
+        game_over_screen = tv.get("finished") and tv.get("message") == GAME_MESSAGE
+        if game_over_screen and self.day.remaining() > 0:
             self.day.add(self.day.remaining())  # the TV says time is up
+        if game_over_screen and not self.announced_end:
+            speak("gameOver")
+        self.announced_end = bool(game_over_screen)
+        if game_running:
+            self.announce_game_time(tv)
+        else:
+            self.next_announce = None
         status = (round(self.day.used), GAME_LIMIT_MINUTES)
         if status != self.reported:
             self.reported = status
@@ -214,12 +259,14 @@ class Watcher:
                 self.post("/api/start", {"mode": "corner", "source": "hdmi", "minutes": math.ceil(left),
                                          "message": GAME_MESSAGE,
                                          "finalText": "Oyun süresi bitti! Kolu bırakma zamanı."})
+                speak("gameStart")
                 print(time.strftime("%H:%M:%S"), f"game countdown started: {math.ceil(left)} min", flush=True)
                 self.controller.clear()
             elif now - self.last_sent.get("gameover", 0) >= GAMEOVER_COOLDOWN_SECONDS:
                 self.post("/api/start", {"mode": "card", "minutes": 0, "stay": True, "label": "Oyun",
                                          "message": "Bugünlük oyun süresi bitti. Yarın görüşürüz!"})
                 self.last_sent["gameover"] = now
+                speak("gameOver")
                 print(time.strftime("%H:%M:%S"), "game time over for today", flush=True)
 
         # Phone in hand for PHONE_MINUTES (gaps up to PHONE_GAP_SECONDS are ignored).
@@ -244,6 +291,58 @@ class Watcher:
                     self.warn("sleep", "", now, COOLDOWN_SECONDS, anytime=False)
         else:
             self.absent_since = self.down_since = None
+
+
+def speak(kind):
+    """Plays vision/sounds/<kind>.wav on the camera speaker. Runs in the background so checks continue."""
+    sound = SOUNDS_DIR / f"{kind}.wav"
+    if not SPEAKER or not sound.exists():
+        return
+
+    def worker():
+        # The camera accepts audio only while its stream is open, so hold a viewer open during playback.
+        hold = threading.Event()
+
+        def viewer():
+            try:
+                with requests.get(f"{GO2RTC}/api/stream.mp4?src={CAMERA}", stream=True, timeout=10) as r:
+                    for _ in r.iter_content(65536):
+                        if hold.is_set():
+                            break
+            except requests.RequestException:
+                pass
+
+        t = threading.Thread(target=viewer, daemon=True)
+        t.start()
+        time.sleep(4)
+        src = quote(f"ffmpeg:{sound}#audio=opus#input=file", safe="")
+        try:
+            requests.post(f"{GO2RTC}/api/streams?dst={CAMERA}&src={src}", timeout=15)
+        except requests.RequestException as e:
+            print("speaker error:", e, flush=True)
+        time.sleep(10)
+        hold.set()
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def say_text(name, text, times=2):
+    """Speaks a Turkish sentence (repeated `times` times) on the camera speaker, made with macOS's offline voice."""
+    if not SPEAKER:
+        return
+    SOUNDS_DIR.mkdir(parents=True, exist_ok=True)
+    out = SOUNDS_DIR / f"{name}.wav"
+    tmp = SOUNDS_DIR / f"{name}.aiff"
+    spoken = " [[slnc 900]] ".join([text] * times)  # pause between repeats
+    try:
+        subprocess.run(["say", "-v", VOICE, "-o", str(tmp), spoken], check=True, timeout=30)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(tmp), "-ac", "1", "-ar", "48000", str(out)],
+                       check=True, timeout=30)
+        tmp.unlink(missing_ok=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print("voice error:", e, flush=True)
+        return
+    speak(name)
 
 
 def tv_state():

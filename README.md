@@ -49,7 +49,11 @@ kaydedilmez ve dışarı gönderilmez; TV'ye yalnızca kısa komutlar gider. TV 
 | Ders sırasında masada eksik çocuk (90 sn) | "Masaya dön, ders zamanı!" (kamera masaya bakıyorsa açılır) |
 | Ders sırasında baş masada (3 dk) | "Uyuma! Kalk, biraz esne ve devam et." (kamera masaya bakıyorsa açılır) |
 
-Her uyarının kendi sesi vardır: telefon için hızlı tiz "bip-bip-bip", masaya dön için iki ton zil, uyuma için yükselen
+**Kamera hoparlörü:** Uyarılar ayrıca kameranın kendi hoparlöründen (go2rtc çift yönlü ses) zil + Türkçe sesli mesaj
+olarak söylenir; sesler macOS'un çevrimdışı Türkçe sesiyle (`say -v Yelda`) `vision/make_sounds.sh` tarafından üretilir.
+Oyun sırasında her 30 dakikada bir ve son 5 dakikada kalan süre iki kez sesli söylenir.
+
+TV'de de her uyarının kendi sesi vardır: telefon için hızlı tiz "bip-bip-bip", masaya dön için iki ton zil, uyuma için yükselen
 uyandırma notaları, oyun başlarken kısa neşeli iki nota, oyun süresi bitince alçalan "üzgün trombon".
 
 Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür. Tüm süreler ve eşikler
@@ -143,6 +147,7 @@ tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görünt�
 vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
 vision/start.sh       go2rtc + izleyiciyi başlatır
 vision/install-agent.sh  İzleyiciyi Mac açılışında başlayan LaunchAgent olarak kurar / günceller
+vision/make_sounds.sh    Kamera hoparlörü için zil + Türkçe sesli mesaj dosyalarını üretir
 docs/                 Ekran görüntüleri
 ```
 
