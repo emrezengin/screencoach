@@ -63,6 +63,12 @@ TV onu yalnızca kendisine (127.0.0.1) verir ve süre bitince bellekten siler. `
 TV'de de her uyarının kendi sesi vardır: telefon için hızlı tiz "bip-bip-bip", masaya dön için iki ton zil, uyuma için yükselen
 uyandırma notaları, oyun başlarken kısa neşeli iki nota, oyun süresi bitince alçalan "üzgün trombon".
 
+**Kamera yönü:** Kameranın kendi hareket takibi onu TV'ye çevirirse (TV görüntüsü sürekli "hareket ettiği" için olur),
+izleyici kadrajın normal görünümden saptığını fark eder ve kameranın yerel miio arayüzündeki kafa kalibrasyonu
+komutuyla onu merkeze geri döndürür. Bunun için `vision/.env` içinde `CAMERA_IP` ve kameranın cihaz anahtarı
+`CAMERA_TOKEN` gerekir (anahtar yalnızca bu git dışı dosyada tutulur). Kamerayı, motor merkezdeyken koltuğa bakacak
+şekilde yerleştirin.
+
 Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür. Tüm süreler ve eşikler
 `vision/.env` dosyasından değiştirilebilir.
 

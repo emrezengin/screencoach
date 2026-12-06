@@ -22,7 +22,7 @@ mkdir -p "$HOME/Library/Caches/ScreenCoach/sounds" && cp "$SRC"/sounds/*.wav "$H
 if [ ! -x "$RT/.venv/bin/python" ]; then
   python3 -m venv "$RT/.venv"
   "$RT/.venv/bin/python" -m pip install -q --upgrade pip
-  "$RT/.venv/bin/python" -m pip install -q ultralytics requests "git+https://github.com/ultralytics/CLIP.git"
+  "$RT/.venv/bin/python" -m pip install -q ultralytics requests python-miio "git+https://github.com/ultralytics/CLIP.git"
 fi
 # Keep ultralytics downloads (CLIP) next to the runtime.
 "$RT/.venv/bin/python" -c "from ultralytics import settings; settings.update(weights_dir='$RT/weights', sync=False)"

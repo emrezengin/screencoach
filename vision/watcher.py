@@ -11,6 +11,10 @@ Runs on the Mac next to go2rtc, reads one camera frame every few seconds and app
 Each warning is also spoken through the camera's own speaker (go2rtc two-way audio): a chime and a Turkish
 message from vision/sounds/ (built by make_sounds.sh, copied to ~/Library/Caches/ScreenCoach/sounds).
 
+If the camera's own motion tracking swings it away (for example towards the TV, whose picture always "moves"),
+the watcher notices that the view no longer matches the normal view and sends the camera's PTZ calibration action
+over the local miio protocol, which brings the head back to its centre. This needs CAMERA_IP and CAMERA_TOKEN.
+
 Frames are processed in memory only and nothing leaves this Mac: the TV only receives short commands. With
 --debug, annotated frames are saved to vision/snapshots/ (git-ignored) to check the camera angle.
 Settings come from vision/.env (see .env.example). The daily game time is kept in vision/state.json.
@@ -31,8 +35,9 @@ from collections import deque
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import requests
-from PIL import Image
+from PIL import Image, ImageFilter
 from ultralytics import YOLO, YOLOWorld
 
 HERE = Path(__file__).resolve().parent
@@ -73,6 +78,14 @@ GAMEOVER_COOLDOWN_SECONDS = float(env("GAMEOVER_COOLDOWN_SECONDS", "1800"))
 GAME_ANNOUNCE_MINUTES = float(env("GAME_ANNOUNCE_MINUTES", "30"))  # say the time left every N minutes of play
 GAME_LAST_CALL_MINUTES = float(env("GAME_LAST_CALL_MINUTES", "5"))  # and once more when this much is left
 VOICE = env("VOICE", "Yelda")
+# Bring the camera back when its motion tracking turns it away (local miio protocol, needs the device token)
+CAMERA_IP = env("CAMERA_IP", "")
+CAMERA_TOKEN = env("CAMERA_TOKEN", "")
+RECENTER = env("RECENTER", "1") == "1" and bool(CAMERA_IP and CAMERA_TOKEN)
+AWAY_CORRELATION = float(env("AWAY_CORRELATION", "0.55"))  # below this the view counts as turned away
+AWAY_SECONDS = float(env("AWAY_SECONDS", "45"))
+RECENTER_SETTLE_SECONDS = float(env("RECENTER_SETTLE_SECONDS", "60"))  # calibration sweeps, then stops
+RECENTER_COOLDOWN_SECONDS = float(env("RECENTER_COOLDOWN_SECONDS", "180"))
 PHOTO_ON_TV = env("PHOTO_ON_TV", "1") == "1"  # show the camera snapshot on the TV with warnings and game start
 PHOTO_SECONDS = float(env("PHOTO_SECONDS", "15"))
 GAME_MESSAGE = "Oyun süresi"
@@ -364,6 +377,67 @@ def say_text(name, text, times=2):
     speak(name)
 
 
+class Aim:
+    """Keeps the camera pointed at its normal view.
+
+    The reference is a 64x36 grey thumbnail held in memory only. Views are compared with a correlation that ignores
+    overall brightness, so lights going on or off do not count as the camera turning.
+    """
+
+    SIIID, CALIBRATE_AIID = 2, 1  # xiaomi.camera.c01a01: camera-control / ptz-calibrate
+
+    def __init__(self):
+        self.reference = None
+        self.away_since = None
+        self.busy_until = 0.0
+        self.last_move = 0.0
+        self.device = None
+        if RECENTER:
+            from miio import MiotDevice  # imported only when the feature is configured
+            self.device = MiotDevice(CAMERA_IP, CAMERA_TOKEN, timeout=5)
+
+    @staticmethod
+    def thumb(image):
+        g = np.asarray(image.convert("L").resize((64, 36)).filter(ImageFilter.GaussianBlur(1)), dtype=np.float32)
+        g -= g.mean()
+        return g / (g.std() + 1e-6)
+
+    def similarity(self, image):
+        return float((self.thumb(image) * self.reference).mean()) if self.reference is not None else 1.0
+
+    def settling(self, now):
+        return now < self.busy_until
+
+    def recenter(self, now, why):
+        try:
+            self.device.call_action_by(self.SIIID, self.CALIBRATE_AIID)
+            print(time.strftime("%H:%M:%S"), "camera recentred:", why, flush=True)
+        except Exception as e:  # miio raises its own exception types
+            print("camera control error:", e, flush=True)
+        self.last_move = now
+        self.busy_until = now + RECENTER_SETTLE_SECONDS
+        self.reference = None  # take a fresh reference once the head has stopped
+        self.away_since = None
+
+    def check(self, image, now):
+        """Returns True while frames should not be used (camera moving back)."""
+        if not self.device:
+            return False
+        if self.settling(now):
+            return True
+        if self.reference is None:
+            self.reference = self.thumb(image)
+            return False
+        if self.similarity(image) < AWAY_CORRELATION:
+            self.away_since = self.away_since or now
+            if now - self.away_since >= AWAY_SECONDS and now - self.last_move >= RECENTER_COOLDOWN_SECONDS:
+                self.recenter(now, "view turned away")
+                return True
+        else:
+            self.away_since = None
+        return False
+
+
 def tv_state():
     try:
         return requests.get(TV_URL + "/api/state", timeout=5).json()
@@ -379,6 +453,9 @@ def grab():
 
 def run(args):
     w = Watcher(debug=args.debug)
+    aim = Aim()
+    if aim.device:
+        aim.recenter(time.time(), "start")  # begin from the centre so the reference is the normal view
     if args.image:
         print(w.analyse(Image.open(args.image).convert("RGB")))
         return
@@ -389,7 +466,11 @@ def run(args):
             time.sleep(30)  # TV off or unreachable: the camera is not read
             continue
         try:
-            found = w.analyse(grab())
+            frame = grab()
+            if aim.check(frame, time.time()):
+                time.sleep(INTERVAL)  # the camera is turning back; skip this frame
+                continue
+            found = w.analyse(frame)
         except (requests.RequestException, OSError) as e:
             print("frame error:", e, flush=True)
             time.sleep(INTERVAL)
