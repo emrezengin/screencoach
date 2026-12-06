@@ -1,5 +1,5 @@
 "use strict";
-// Uyku Vakti background service (Tizen web service, ES5 for the Node v4.4.3 runtime of Tizen 5.5).
+// ScreenCoach background service (Tizen web service, ES5 for the Node v4.4.3 runtime of Tizen 5.5).
 // - Serves the phone control page on port 8899.
 // - Keeps the countdown. Two display modes:
 //     corner: the message app shows the current input (PlayStation/HDMI) full screen with a small
@@ -13,7 +13,7 @@ var fs = require("fs");
 var os = require("os");
 
 var PORT = 8899;
-var UI_APP_ID = "UykuVakt01.Mesaj";
+var UI_APP_ID = "ScrnCoach1.Screen";
 var CARD_SECONDS_DEFAULT = 15;
 var REMINDER_MINUTES = [30, 15, 10, 5, 2, 1]; // card mode: reminders at these minutes left
 var STICKY_HIDDEN_MS = 10000; // corner mode: reopen the counter after it has been gone this long
@@ -324,7 +324,7 @@ function readBody(req, done) {
   });
 }
 
-var PAGE = "<p>Uyku Vakti</p>";
+var PAGE = "<p>ScreenCoach</p>";
 try {
   PAGE = fs.readFileSync(__dirname + "/page.html", "utf8");
 } catch (e) { /* keep the fallback page */ }

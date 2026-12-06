@@ -1,6 +1,9 @@
-# Uyku Vakti 🌙
+# ScreenCoach 🌙
 
-Samsung Tizen TV'ler için telefondan kontrol edilen **uyku vakti sayacı**. Çocuklar oyun oynarken ya da TV izlerken
+Samsung Tizen TV'ler için telefondan kontrol edilen **ekran süresi koçu**: uyku vakti sayacı, Pomodoro ders modu ve
+isteğe bağlı kamera ile oyun / telefon takibi. Telefon sayfası ve TV uygulaması tamamen yerel ağda çalışır.
+
+Uyku vakti sayacı: Çocuklar oyun oynarken ya da TV izlerken
 ekranın sağ üst köşesinde kalan süre görünür; son 10 saniyede ekran kırmızı yanıp söner ve uyarı sesi çalar,
 süre bitince "İyi geceler" ekranı açılır.
 
@@ -70,7 +73,7 @@ Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfas�
 3. `vision/.env.example` dosyasını `vision/.env` olarak kopyalayıp TV adresini ve kuralları yazın.
 4. `vision/start.sh --verbose` ile elle başlatın ya da `vision/install-agent.sh` ile Mac açılışında kendiliğinden
    başlayan bir LaunchAgent olarak kurun (macOS arka plan programlarının Belgeler klasörünü okumasına izin vermediği için
-   çalışan kopya `~/Library/Application Support/UykuVakti` altına kopyalanır; kod değişince betiği yeniden çalıştırın). Kamera açısını kontrol etmek için `--debug` işaretli karelerini
+   çalışan kopya `~/Library/Application Support/ScreenCoach` altına kopyalanır; kod değişince betiği yeniden çalıştırın). Kamera açısını kontrol etmek için `--debug` işaretli karelerini
    `vision/snapshots/` klasörüne kaydeder.
 
 Gizlilik notu: Xiaomi kameralarda görüntü yerel ağdan alınır; go2rtc her bağlantıda yalnızca oturum anahtarı için
@@ -98,15 +101,15 @@ imzalanıp kurulmalıdır. İki yol:
 
 ```sh
 ./aerotizen --tv TV_IP certs                    # Samsung hesabıyla imza sertifikası oluşturur (bir kez)
-./aerotizen --tv TV_IP install /yol/uyku-vakti/app
-./aerotizen --tv TV_IP launch UykuVakt01.Mesaj  # servisi ilk kez başlatır
+./aerotizen --tv TV_IP install /yol/screencoach/app
+./aerotizen --tv TV_IP launch ScrnCoach1.Screen  # servisi ilk kez başlatır
 ```
 
 **B) Tizen Studio ile:** `app` klasörünü Tizen web projesi olarak içe aktarın, Samsung sertifikasıyla imzalayıp TV'ye
 kurun.
 
 Kurulumdan sonra servis her TV açılışında kendiliğinden başlar. Kontrol sayfası açılmazsa TV'de uygulama listesinden
-**Uyku Vakti**'ni bir kez açın; ekranda telefondan açılacak adres de yazar.
+**ScreenCoach**'u bir kez açın; ekranda telefondan açılacak adres de yazar.
 
 ## Kullanım
 

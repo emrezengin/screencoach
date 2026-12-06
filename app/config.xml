@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://local/uyku-vakti" version="1.0.0" viewmodes="maximized">
-  <name>Uyku Vakti</name>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://local/screencoach" version="1.0.0" viewmodes="maximized">
+  <name>ScreenCoach</name>
   <icon src="icon.png"/>
   <content src="index.html"/>
   <tizen:app-control>
@@ -8,12 +8,12 @@
     <tizen:operation name="http://tizen.org/appcontrol/operation/main"/>
   </tizen:app-control>
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
-  <tizen:application id="UykuVakt01.Mesaj" package="UykuVakt01" required_version="2.4"/>
+  <tizen:application id="ScrnCoach1.Screen" package="ScrnCoach1" required_version="2.4"/>
   <!-- Background service: serves the phone control page on port 8899 and launches the message screen. -->
-  <tizen:service id="UykuVakt01.Servis" on-boot="true" auto-restart="true">
+  <tizen:service id="ScrnCoach1.Service" on-boot="true" auto-restart="true">
     <tizen:content src="service/index.js"/>
-    <tizen:name>UykuVaktiServis</tizen:name>
-    <tizen:description>Telefondan gelen uyku vakti mesajlarini TV ekranina getirir</tizen:description>
+    <tizen:name>ScreenCoachService</tizen:name>
+    <tizen:description>ScreenCoach: telefondan gelen sayac, ders ve uyari komutlarini TV ekranina getirir</tizen:description>
   </tizen:service>
   <tizen:profile name="tv-samsung"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>

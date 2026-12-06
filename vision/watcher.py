@@ -1,4 +1,4 @@
-"""Uyku Vakti camera watcher.
+"""ScreenCoach camera watcher.
 
 Runs on the Mac next to go2rtc, reads one camera frame every few seconds and applies these rules:
 
@@ -9,7 +9,7 @@ Runs on the Mac next to go2rtc, reads one camera frame every few seconds and app
                resting on the desk (SLEEP_ENABLED); both are off when the camera watches the living room
 
 Each warning is also spoken through the camera's own speaker (go2rtc two-way audio): a chime and a Turkish
-message from vision/sounds/ (built by make_sounds.sh, copied to ~/Library/Caches/UykuVakti/sounds).
+message from vision/sounds/ (built by make_sounds.sh, copied to ~/Library/Caches/ScreenCoach/sounds).
 
 Frames are processed in memory only and nothing leaves this Mac: the TV only receives short commands. With
 --debug, annotated frames are saved to vision/snapshots/ (git-ignored) to check the camera angle.
@@ -56,7 +56,7 @@ GO2RTC = env("GO2RTC_URL", "http://127.0.0.1:1984")
 CAMERA = env("CAMERA_STREAM", "calisma")
 SPEAKER = env("CAMERA_SPEAKER", "1") == "1"
 # go2rtc passes the path to ffmpeg on a command line, so keep it free of spaces.
-SOUNDS_DIR = Path(env("SOUNDS_DIR", str(Path.home() / "Library/Caches/UykuVakti/sounds")))
+SOUNDS_DIR = Path(env("SOUNDS_DIR", str(Path.home() / "Library/Caches/ScreenCoach/sounds")))
 INTERVAL = float(env("INTERVAL_SECONDS", "5"))
 PERSON_CONF = float(env("PERSON_CONFIDENCE", "0.45"))
 PHONE_CONF = float(env("PHONE_CONFIDENCE", "0.35"))

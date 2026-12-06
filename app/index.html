@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>Uyku Vakti</title>
+<title>ScreenCoach</title>
 <style>
   /* Tizen 5.5 runs Chromium 69: no `inset` shorthand and no flex `gap`; use top/right/bottom/left and margins. */
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #070a1c; color: #f2f3ff;
@@ -376,7 +376,7 @@
     var card = s.card;
     if (!card) {
       if (cardId) { leave(); return; }
-      full("Uyku Vakti", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
+      full("ScreenCoach", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
       $("hint").textContent = "Çıkmak için Geri tuşuna basın";
       return;
     }
@@ -471,7 +471,7 @@
 
   try {
     tizen.application.launchAppControl(new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
-      "UykuVakt01.Servis", function () {}, function () {});
+      "ScrnCoach1.Service", function () {}, function () {});
   } catch (e) { /* the service also starts on boot */ }
 
   poll();
