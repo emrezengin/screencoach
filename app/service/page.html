@@ -21,6 +21,8 @@
   button.main { width: 100%; margin-top: 20px; padding: 16px; font-size: 18px; border: 0; border-radius: 14px; background: #6b5cff; color: #fff; font-weight: 600; }
   button.alt { width: 100%; margin-top: 10px; padding: 14px; font-size: 16px; border-radius: 14px; border: 1px solid #446; background: transparent; color: #ccd; }
   .two { display: flex; gap: 10px; } .two button { flex: 1; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .grid label input { margin-top: 6px; }
   #st { margin-top: 18px; padding: 14px; border-radius: 12px; background: #171b38; font-size: 15px; line-height: 1.5; }
   small { color: #889; }
 </style>
@@ -33,19 +35,32 @@
   <button data-v="hdmi" class="on">&#127918; Oyun<br><small>PlayStation</small></button>
   <button data-v="tv">&#128250; TV<br><small>yayın</small></button>
   <button data-v="card">Tam ekran<br><small>YouTube vb.</small></button>
+  <button data-v="pomodoro">&#128218; Ders<br><small>Pomodoro</small></button>
 </div>
 
 <label>Mesaj</label>
 <textarea id="msg" rows="2">Uyku vaktine</textarea>
 
+<div id="pomoBox" style="display:none">
+  <div class="grid">
+    <label>Ders (dk)<input id="pWork" type="number" inputmode="numeric" min="1" max="120" value="25"></label>
+    <label>Kısa mola (dk)<input id="pShort" type="number" inputmode="numeric" min="1" max="60" value="5"></label>
+    <label>Uzun mola (dk)<input id="pLong" type="number" inputmode="numeric" min="1" max="60" value="15"></label>
+    <label>Tur sayısı<input id="pRounds" type="number" inputmode="numeric" min="1" max="12" value="4"></label>
+  </div>
+  <small>Her turdan sonra kısa mola, her 4 turda bir uzun mola verilir.</small>
+</div>
+<div id="timeBox">
 <label>Kalan süre (dakika)</label>
 <div class="row" id="chips"></div>
 <input id="min" type="number" inputmode="numeric" min="1" max="240" value="30" style="margin-top:8px">
+</div>
 
 
 <button class="main" id="go">Başlat</button>
 <div class="two">
   <button class="alt" id="plus5">+5 dk</button>
+  <button class="alt" id="pause" style="display:none">Duraklat</button>
   <button class="alt" id="stop">İptal et</button>
 </div>
 <button class="alt" id="now">Sadece mesaj göster (sayaçsız)</button>
@@ -54,14 +69,16 @@
 
 <script>
 var $ = function (id) { return document.getElementById(id); };
-var mode = "hdmi"; // hdmi | tv | card
+var mode = "hdmi"; // hdmi | tv | card | pomodoro
+var DEFAULT_MSG = { hdmi: "Uyku vaktine", tv: "Uyku vaktine", card: "Çocuklar, hadi uyku vakti!", pomodoro: "Odaklan, sen yaparsın!" };
 [].forEach.call(document.querySelectorAll("#mode button"), function (b) {
   b.onclick = function () {
     mode = b.getAttribute("data-v");
     [].forEach.call(document.querySelectorAll("#mode button"), function (x) { x.classList.toggle("on", x === b); });
-    if ($("msg").value === "Uyku vaktine" || $("msg").value === "Çocuklar, hadi uyku vakti!") {
-      $("msg").value = mode === "card" ? "Çocuklar, hadi uyku vakti!" : "Uyku vaktine";
-    }
+    var known = Object.keys(DEFAULT_MSG).some(function (k) { return DEFAULT_MSG[k] === $("msg").value; });
+    if (known) { $("msg").value = DEFAULT_MSG[mode]; }
+    $("pomoBox").style.display = mode === "pomodoro" ? "block" : "none";
+    $("timeBox").style.display = mode === "pomodoro" ? "none" : "block";
   };
 });
 [10, 15, 20, 30, 45, 60].forEach(function (m) {
@@ -81,7 +98,15 @@ function post(path, body) {
 }
 function act(path, body) { post(path, body).then(show).catch(function () { $("st").textContent = "TV yanıt vermedi"; }); }
 
-$("go").onclick = function () { act("/api/start", { message: $("msg").value, minutes: +$("min").value, mode: mode === "card" ? "card" : "corner", source: mode === "tv" ? "tv" : "hdmi" }); };
+$("go").onclick = function () {
+  if (mode === "pomodoro") {
+    return act("/api/start", { mode: "pomodoro", message: $("msg").value, work: +$("pWork").value,
+      shortBreak: +$("pShort").value, longBreak: +$("pLong").value, rounds: +$("pRounds").value });
+  }
+  act("/api/start", { message: $("msg").value, minutes: +$("min").value, mode: mode === "card" ? "card" : "corner", source: mode === "tv" ? "tv" : "hdmi" });
+};
+var paused = false;
+$("pause").onclick = function () { act(paused ? "/api/resume" : "/api/pause"); };
 $("now").onclick = function () { act("/api/start", { message: $("msg").value, minutes: 0, mode: "card" }); };
 $("plus5").onclick = function () { act("/api/extend", { minutes: 5 }); };
 $("stop").onclick = function () { act("/api/stop"); };
@@ -89,7 +114,21 @@ $("stop").onclick = function () { act("/api/stop"); };
 function fmt(ms) { var s = Math.ceil(ms / 1000), m = Math.floor(s / 60), x = s % 60; return m + " dk " + (x < 10 ? "0" : "") + x + " sn"; }
 function show(s) {
   var lines = [];
-  if (s.finished) { lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk."); }
+  var p = s.pomo;
+  $("pause").style.display = p && !p.done ? "block" : "none";
+  $("plus5").style.display = p ? "none" : "block";
+  if (p) {
+    paused = p.paused;
+    $("pause").textContent = paused ? "Devam et" : "Duraklat";
+    var acc = 0, i = 0;
+    while (i < p.segments.length && p.elapsed >= acc + p.segments[i].ms) { acc += p.segments[i].ms; i++; }
+    if (p.done || i >= p.segments.length) { lines.push("Ders bitti: " + p.rounds + " tur tamamlandı. Ekranı kapatmak için İptal."); }
+    else {
+      var seg = p.segments[i];
+      var name = seg.kind === "work" ? seg.round + ". tur ders" : seg.kind === "long" ? "uzun mola" : "kısa mola";
+      lines.push((paused ? "Duraklatıldı — " : "") + name + ": " + fmt(acc + seg.ms - p.elapsed) + " kaldı.");
+    }
+  } else if (s.finished) { lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk."); }
   else if (s.end) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı."); }
   else { lines.push("Aktif sayaç yok."); }
   $("st").innerHTML = lines.join("<br>");

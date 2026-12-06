@@ -5,6 +5,7 @@
 //     corner: the message app shows the current input (PlayStation/HDMI) full screen with a small
 //             countdown in the top-right corner; it comes back if someone closes it.
 //     card:   full-screen reminder cards that close after a few seconds.
+//     pomodoro: full-screen study timer (work / short break / long break rounds).
 // - When time is up, shows a final "good night" screen that stays until it is cancelled or extended
 //   from the phone. (Tizen 5.5 does not let an app on the TV press the TV's own power key.)
 var http = require("http");
@@ -26,7 +27,8 @@ var stickyTimer = null;
 var state = {
   seq: 0,
   message: "",
-  mode: "corner", // "corner" | "card"
+  mode: "corner", // "corner" | "card" | "pomodoro"
+  pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
   end: 0, // countdown end (ms), 0 = no countdown
   cardSeconds: CARD_SECONDS_DEFAULT,
@@ -78,6 +80,7 @@ function showCard(kind, seconds) {
 }
 
 function reset() {
+  state.pomo = null;
   state.end = 0;
   state.pending = [];
   state.finalShown = false;
@@ -86,6 +89,9 @@ function reset() {
 }
 
 function tick() {
+  if (state.pomo && !state.pomo.done && pomoElapsed(state.pomo) >= pomoTotal(state.pomo)) {
+    state.pomo.done = true; // the done screen stays until stopped from the phone
+  }
   if (!state.end) { return; }
   var left = state.end - now();
   if (left <= 0) {
@@ -106,7 +112,9 @@ function tick() {
 
 // Corner mode: if the counter screen is closed (Back, another app), bring it back.
 function stickyCheck() {
-  if (!state.end || state.finalShown || !state.card || state.card.kind !== "corner") {
+  var keep = state.card && ((state.card.kind === "corner" && state.end && !state.finalShown) ||
+    (state.card.kind === "pomodoro" && state.pomo && !state.pomo.done));
+  if (!keep) {
     state.hiddenSince = 0;
     return;
   }
@@ -123,9 +131,58 @@ function stickyCheck() {
   });
 }
 
+// ---- pomodoro ----
+function clampMin(value, fallback, max) {
+  var n = Number(value);
+  return Math.max(1, Math.min(max, isNaN(n) || n <= 0 ? fallback : Math.round(n)));
+}
+
+// Work, short break, work, ... with a long break after every 4th work block; ends after the last work block.
+function pomodoroPlan(body) {
+  var work = clampMin(body.work, 25, 120) * 60000;
+  var shortBreak = clampMin(body.shortBreak, 5, 60) * 60000;
+  var longBreak = clampMin(body.longBreak, 15, 60) * 60000;
+  var rounds = clampMin(body.rounds, 4, 12);
+  var segments = [];
+  for (var i = 1; i <= rounds; i++) {
+    segments.push({ kind: "work", ms: work, round: i });
+    if (i < rounds) {
+      segments.push(i % 4 === 0 ? { kind: "long", ms: longBreak, round: i } : { kind: "short", ms: shortBreak, round: i });
+    }
+  }
+  return { segments: segments, rounds: rounds, start: now(), pausedAt: 0, pausedTotal: 0, done: false };
+}
+
+function pomoElapsed(p) {
+  return (p.pausedAt || now()) - p.start - p.pausedTotal;
+}
+
+function pomoTotal(p) {
+  return p.segments.reduce(function (sum, seg) { return sum + seg.ms; }, 0);
+}
+
+function startPomodoro(body) {
+  state.mode = "pomodoro";
+  state.message = String(body.message || "").slice(0, 200);
+  state.pomo = pomodoroPlan(body);
+  showCard("pomodoro", 0);
+}
+
+function pause(on) {
+  var p = state.pomo;
+  if (!p || p.done) { return; }
+  if (on && !p.pausedAt) {
+    p.pausedAt = now();
+  } else if (!on && p.pausedAt) {
+    p.pausedTotal += now() - p.pausedAt;
+    p.pausedAt = 0;
+  }
+}
+
 function start(body) {
   var minutes = Math.max(0, Math.min(240, Number(body.minutes) || 0));
   reset();
+  if (body.mode === "pomodoro") { return startPomodoro(body); }
   state.message = String(body.message || "").slice(0, 200);
   state.mode = body.mode === "card" ? "card" : "corner";
   state.source = body.source === "tv" ? "tv" : "hdmi";
@@ -162,7 +219,7 @@ function extend(minutes) {
 function dismiss(id) {
   if (!state.card || (id && state.card.id !== id)) { return; }
   // The final screen and the corner counter cannot be dismissed from the remote.
-  if (state.card.kind === "final" || state.card.kind === "corner") { return; }
+  if (state.card.kind === "final" || state.card.kind === "corner" || state.card.kind === "pomodoro") { return; }
   state.card = null;
 }
 
@@ -175,6 +232,13 @@ function snapshot() {
     end: state.end,
     left: state.end ? Math.max(0, state.end - now()) : 0,
     finished: state.finalShown,
+    pomo: state.pomo ? {
+      segments: state.pomo.segments,
+      rounds: state.pomo.rounds,
+      elapsed: pomoElapsed(state.pomo),
+      paused: !!state.pomo.pausedAt,
+      done: state.pomo.done
+    } : null,
     card: state.card,
     address: lanAddress(),
     serverNow: now()
@@ -219,13 +283,15 @@ function handle(req, res) {
     return send(res, 200, "text/html; charset=utf-8", PAGE);
   }
   if (req.method === "GET" && path === "/api/state") { return json(res, 200, snapshot()); }
-  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend"];
+  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
       if (path === "/api/start") { start(body); }
       else if (path === "/api/stop") { reset(); }
       else if (path === "/api/extend") { extend(body.minutes); }
+      else if (path === "/api/pause") { pause(true); }
+      else if (path === "/api/resume") { pause(false); }
       else { dismiss(Number(body.id) || 0); }
       json(res, 200, snapshot());
     });

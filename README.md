@@ -4,22 +4,37 @@ Samsung Tizen TV'ler için telefondan kontrol edilen **uyku vakti sayacı**. Ço
 ekranın sağ üst köşesinde kalan süre görünür; son 10 saniyede ekran kırmızı yanıp söner ve uyarı sesi çalar,
 süre bitince "İyi geceler" ekranı açılır.
 
+Ayrıca **Pomodoro yöntemiyle ders çalışma** modu vardır: TV, çalışma ve mola sürelerini büyük, sade bir ekranda gösterir.
+
 *A phone-controlled bedtime countdown for Samsung Tizen TVs: a small corner timer over the game console or live TV,
-a flashing red screen with beeps in the last 10 seconds, and a "good night" screen when time is up.*
+a flashing red screen with beeps in the last 10 seconds, a "good night" screen when time is up, and a Pomodoro
+study timer.*
+
+| Pomodoro: ders | Pomodoro: mola |
+| --- | --- |
+| ![Ders zamanı ekranı](docs/work.png) | ![Mola ekranı](docs/break.png) |
+| **Pomodoro: tamamlandı** | **Oyun modunda köşe sayacı** |
+| ![Tebrikler ekranı](docs/done.png) | ![Köşe sayacı](docs/corner.png) |
+
+<sub>Görüntüler `tools/preview.mjs` ile masaüstü Chrome'da 1920×1080 çizildi; köşe sayacında oyun görüntüsü yerine düz bir
+arka plan var.</sub>
 
 ## Özellikler
 
 - **Telefondan kontrol:** TV'deki servis yerel ağda `http://TV_IP:8899` adresinde bir kontrol sayfası sunar.
   Ek sunucu, bulut veya hesap gerekmez.
-- **Üç mod:**
+- **Dört mod:**
   - 🎮 **Oyun:** PlayStation gibi HDMI cihazının görüntüsü tam ekran kalır, sayaç sağ üst köşede durur.
   - 📺 **TV:** Canlı yayın üstünde köşe sayacı; kanal +/− tuşları çalışmaya devam eder.
   - **Tam ekran:** YouTube/Netflix gibi uygulamalar için aralıklarla tam ekran hatırlatma kartları
     (30, 15, 10, 5, 2 ve 1 dakika kala).
+  - 📚 **Ders (Pomodoro):** Ders → kısa mola → ders … ve her 4 turda bir uzun mola. Süreler ve tur sayısı telefondan
+    ayarlanır (varsayılan 25 / 5 / 15 dk, 4 tur). Ekranda ilerleme halkası, tur noktaları, sıradaki adım ve saat
+    görünür; geçişlerde yumuşak bir zil çalar. Telefondan duraklatılıp devam ettirilebilir.
 - 5 dakika kala sayaç turuncu, 1 dakika kala kırmızı olur.
 - **Son 10 saniye (Oyun ve TV modları):** tüm ekran kırmızı yanıp söner, ortada kalan saniye yazar, her saniye uyarı sesi çalar.
 - **Süre bitince:** "İyi geceler" ekranı açılır; kumandayla kapatılamaz, telefondan **İptal** veya **+5 dk** ile kapanır.
-- Köşe sayacı Geri tuşuyla kapatılırsa 10 saniye içinde geri gelir.
+- Köşe sayacı ve ders ekranı Geri tuşuyla kapatılırsa 10 saniye içinde geri gelir.
 
 ## Sınırlar
 
@@ -63,6 +78,8 @@ modu ve süreyi seçip **Başlat**'a basın.
 | --- | --- | --- |
 | `GET` | `/api/state` | — |
 | `POST` | `/api/start` | `{"message": "Uyku vaktine", "minutes": 30, "mode": "corner" \| "card", "source": "hdmi" \| "tv"}` |
+| `POST` | `/api/start` (ders) | `{"mode": "pomodoro", "message": "Odaklan!", "work": 25, "shortBreak": 5, "longBreak": 15, "rounds": 4}` |
+| `POST` | `/api/pause` / `/api/resume` | — (yalnızca ders modunda) |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |
 
@@ -83,6 +100,8 @@ app/
   service/index.js    Arka plan servisi (Node v4 uyumlu ES5): sayaç, hatırlatmalar, HTTP API
   service/page.html   Telefon kontrol sayfası
 tools/make_icon.py    Uygulama simgesini üretir
+tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
+docs/                 Ekran görüntüleri
 ```
 
 ## Lisans
