@@ -32,7 +32,6 @@ import threading
 import time
 from urllib.parse import quote
 from collections import deque
-from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -40,9 +39,10 @@ import requests
 from PIL import Image, ImageFilter
 from ultralytics import YOLO, YOLOWorld
 
+from rules import Day, biggest, center_in, head_down, held, too_close
+
 HERE = Path(__file__).resolve().parent
 PHONE = 67  # COCO class id
-NOSE, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST = 0, 5, 6, 9, 10
 
 
 def load_env(path):
@@ -107,64 +107,6 @@ SLEEP_SECONDS = float(env("SLEEP_SECONDS", "180"))
 COOLDOWN_SECONDS = float(env("COOLDOWN_SECONDS", "180"))
 
 
-def center_in(box, zone, w, h):
-    cx, cy = (box[0] + box[2]) / 2 / w, (box[1] + box[3]) / 2 / h
-    return zone[0] <= cx <= zone[2] and zone[1] <= cy <= zone[3]
-
-
-def held(obj, people, w):
-    """An object counts as held when it is near a visible wrist, or inside a person box if no wrists are seen."""
-    ox, oy = (obj[0] + obj[2]) / 2, (obj[1] + obj[3]) / 2
-    reach = 0.08 * w
-    for box, kp in people:
-        wrists = [kp[i] for i in (L_WRIST, R_WRIST)] if kp else []
-        wrists = [p for p in wrists if p[2] > 0.3]
-        if wrists:
-            if any(math.hypot(ox - p[0], oy - p[1]) < reach for p in wrists):
-                return True
-        elif box[0] <= ox <= box[2] and box[1] <= oy <= box[3]:
-            return True
-    return False
-
-
-def head_down(kp):
-    shoulders = [kp[i] for i in (L_SHOULDER, R_SHOULDER) if kp[i][2] > 0.4]
-    if not shoulders:
-        return False
-    shoulder_y = sum(s[1] for s in shoulders) / len(shoulders)
-    nose = kp[NOSE]
-    return nose[2] < 0.3 or nose[1] >= shoulder_y - 5
-
-
-class Day:
-    """Daily game minutes, kept on disk so a TV or Mac restart does not reset them."""
-
-    def __init__(self, path):
-        self.path = path
-        self.today, self.used = str(date.today()), 0.0
-        try:
-            data = json.loads(path.read_text())
-            if data.get("date") == self.today:
-                self.used = float(data.get("used_minutes", 0))
-        except (OSError, ValueError):
-            pass
-
-    def roll(self):
-        if str(date.today()) != self.today:
-            self.today, self.used = str(date.today()), 0.0
-            self.save()
-
-    def add(self, minutes):
-        self.used = min(GAME_LIMIT_MINUTES, self.used + minutes)
-        self.save()
-
-    def remaining(self):
-        return max(0.0, GAME_LIMIT_MINUTES - self.used)
-
-    def save(self):
-        self.path.write_text(json.dumps({"date": self.today, "used_minutes": round(self.used, 2)}))
-
-
 class Watcher:
     def __init__(self, debug=False):
         self.pose = YOLO(str(HERE / "yolo11n-pose.pt"))
@@ -172,7 +114,7 @@ class Watcher:
         self.world = YOLOWorld(str(HERE / "yolov8s-worldv2.pt"))
         self.world.set_classes(["game controller", "gamepad"])
         self.debug = debug
-        self.day = Day(HERE / "state.json")
+        self.day = Day(HERE / "state.json", GAME_LIMIT_MINUTES)
         self.phone_since = self.phone_last = None
         self.controller = deque(maxlen=5)
         self.absent_since = self.down_since = None
@@ -454,14 +396,6 @@ def tv_state():
         return None
 
 
-def biggest(people, w, h):
-    """(centre x, centre y, height) of the tallest person, as fractions of the frame, or None."""
-    if not people:
-        return None
-    x1, y1, x2, y2 = max((b for b, _ in people), key=lambda b: b[3] - b[1])
-    return ((x1 + x2) / 2 / w, (y1 + y2) / 2 / h, (y2 - y1) / h)
-
-
 class Near:
     """Darkens the TV while a child stands too close to it.
 
@@ -482,11 +416,7 @@ class Near:
             pass
 
     def close(self, big):
-        if not (self.ref and big):
-            return False
-        cx, cy, hr = big
-        return (hr >= self.ref["h"] * NEAR_RATIO and abs(cx - self.ref["x"]) <= NEAR_SPOT
-                and abs(cy - self.ref["y"]) <= NEAR_SPOT)
+        return too_close(self.ref, big, NEAR_RATIO, NEAR_SPOT)
 
     def step(self, found, tv, post):
         cal = tv.get("nearCalibrate") or {}

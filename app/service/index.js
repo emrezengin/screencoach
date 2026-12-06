@@ -516,3 +516,20 @@ var onExit = function () {
 exports.onStart = onStart;
 exports.onRequest = onRequest;
 exports.onExit = onExit;
+
+// For tests/service.test.js only (run on the Mac with `node --test`). The TV calls only the three
+// functions above; nothing here is reachable over HTTP.
+exports._test = {
+  state: state,
+  setPin: function (pin) { PIN = String(pin || ""); pinFails = {}; },
+  checkPin: checkPin,
+  pomodoroPlan: pomodoroPlan,
+  pomoTotal: pomoTotal,
+  start: start,
+  extend: extend,
+  reset: reset,
+  tick: tick,
+  lastRound: lastRound,
+  lastRoundAvailable: lastRoundAvailable,
+  snapshot: snapshot
+};

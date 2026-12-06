@@ -182,6 +182,18 @@ curl -X POST -H 'Content-Type: application/json' -H 'X-ScreenCoach-Pin: PIN' \
   http://TV_IP:8899/api/start
 ```
 
+## Test
+
+```sh
+tools/test.sh
+```
+
+Ek paket gerektirmez (Node 20+ ve Python 3). Sözdizimini kontrol eder, TV servisinin saf mantığını (`node --test`:
+PIN kilidi, Pomodoro planı, sayaç, uzatma, son tur) ve kamera izleyicisinin kurallarını (`unittest`: günlük oyun
+bütçesi, ekrana yakınlık eşiği, "elde tutuyor" ve masa kuralları) dener. Ayrıca `app/service/index.js`'te Tizen 5.5'in
+Node v4'ünün çalıştıramayacağı ES2015+ söz dizimi veya API olup olmadığına bakar. Gerçek TV, PS5 ve kamera davranışı
+bu testlerin dışındadır.
+
 ## Yapı
 
 ```
@@ -193,7 +205,10 @@ app/
 tools/make_icon.py    Uygulama simgesini üretir
 tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
 tools/set-pin.sh      Telefon sayfasının PIN'ini yazar (app/service/pin.txt ve vision/.env; ikisi de git dışı)
+tools/test.sh         Tüm testler (TV, PS5 ve kamera gerekmez)
+tests/                service.test.js (TV servisi, node --test), test_rules.py (izleyici kuralları, unittest)
 vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
+vision/rules.py       İzleyicinin saf kuralları (günlük bütçe, yakınlık, elde tutma); kamera/model olmadan test edilir
 vision/tv_power.py    TV'yi Mac'ten yerel ağ üzerinden kapatır (pair / status / off)
 vision/start.sh       go2rtc + izleyiciyi başlatır
 vision/install-agent.sh  İzleyiciyi Mac açılışında başlayan LaunchAgent olarak kurar / günceller

@@ -35,15 +35,17 @@ denetimi.
 16. [x] **Belgeleri koda eşitle.** README curl örneğine PIN başlığı, eksik API yolları ve `/api/start` alanları,
     eksik Python paketleri, "Yapı" bölümü; PLAN'daki `KEY_POWEROFF` → `KEY_POWER`.
     Kabul: README'deki her yol ve alan `index.js`'te var; curl örneği PIN açıkken `200` döner. Canlı test: yok.
-17. [ ] **Test altyapısı** (`node --test` + `python -m unittest`, yeni bağımlılık yok). Servise küçük bir test
+17. [x] **Test altyapısı** (`node --test` + `python -m unittest`, yeni bağımlılık yok). Servise küçük bir test
     çıkışı; saf izleyici kuralları `vision/rules.py`'ye (ultralytics'siz içe aktarılabilir; `install-agent.sh`
     dosya listesine eklenir). `index.js` bölünmez.
     Kabul: PIN kilidi, Pomodoro planı, uzatma, son tur, günlük bütçe ve yakınlık eşiği testleri geçer; ES6
     belirteci taraması `index.js`'te çalışır. Canlı test: TV'ye yeniden kurulum, sayaç eskisi gibi çalışır.
 18. [ ] **İzleyicide hataları görünür yap.** Yanlış PIN (401/429) günlüğe yazılır; TV yanıt vermezse "oyun
     başladı" denmez; `hide-ui` isteği izleyiciyi düşürmez; `state.json` atomik yazılır; TV kapatma başarısızsa
-    yeniden denenir; `install-agent.sh` başarısızlığı söyler.
-    Kabul: her biri için test veya komut çıktısı. Canlı test: `install-agent.sh` + kamera ile bir oyun başlatma.
+    yeniden denenir; `install-agent.sh` başarısızlığı söyler. Adım 17 testinde bulunan iki hata da burada:
+    izleyici yeniden başlayınca aynı bitmiş sayaç için TV'yi **yeniden kapatıyor** (`PowerOff.done_at` yalnızca
+    bellekte; 6 Aralık'ta iki kez oldu), servis yeniden başlayınca günlük oyun süresi TV'ye yeniden gönderilmiyor.
+    Kabul: her biri için test veya komut çıktısı; izleyiciyi yeniden başlatmak bitmiş sayaçta TV'yi kapatmaz. Canlı test: `install-agent.sh` + kamera ile bir oyun başlatma.
 19. [ ] **Servis: sınır atlatılamasın.** PIN yoksa telefon sayfasında uyarı; yanlış deneme sayacı zamanla
     sıfırlanır; çalışan sayaç ve "günde bir son tur" hakkı TV yeniden başlayınca korunur (önce TV'de yazılabilir
     dosya yolu denenir); port hatasında yeniden deneme.
@@ -99,10 +101,14 @@ denetimi.
   `GET /api/state` → `200`). Kod PIN'i destekliyor ama PIN hiç ayarlanmamış.
 - Context7'de ps5-mqtt kaydı yok; adım 7 ezberden değil, evdeki ağda keşif denemesiyle başlar.
 - İzleyici günlüğündeki hataların tamamı bozuk kamera karesi ("frame error"); çökme yok.
+- Testler `tools/test.sh` ile çalışır (Node `node --test` + Python `unittest`, ek paket yok). Servis, sonuna eklenen
+  `exports._test` ile test edilir; TV yalnızca `onStart/onRequest/onExit` çağırır (TV'de doğrulandı).
+- `vision/install-agent.sh` izleyiciyi yeniden başlatır; adım 18 bitene kadar TV'de "süre bitti + TV'yi kapat"
+  ekranı açıkken çalıştırılmamalı, yoksa TV kapanır.
 
 ## Açık kontroller
 
-- [ ] **PIN ayarlanmadı:** `tools/set-pin.sh` → TV uygulamasını yeniden kur → `vision/install-agent.sh`
+- [x] **PIN ayarlandı** (6 Aralık 2026): TV'de PIN'siz `401`, doğru PIN `200`, telefon sayfası kilit ekranıyla açılıyor
 
 - [ ] Kumanda ve telefon tespiti canlı test edilmedi
 - [ ] Kameranın geri çevirmeden sonra koltuğa baktığı teyit edilmedi
