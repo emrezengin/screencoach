@@ -1,6 +1,6 @@
 // Renders the TV screen (app/index.html) in desktop Chrome at 1920x1080 for README screenshots.
 // A mock of the TV service answers on 127.0.0.1:8899 with a fixed state, and a tiny stub stands in
-// for the Tizen API. Usage: node tools/preview.mjs <work|break|done|corner|nudge> <out.png>
+// for the Tizen API. Usage: node tools/preview.mjs <work|break|done|corner|nudge|final|final-small|near> <out.png>
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -24,6 +24,16 @@ const elapsed = {
 
 function state() {
   const base = { seq: 2, message: "", source: "hdmi", finished: false, serverNow: Date.now(), address: "TV_IP" };
+  if (scene === "final" || scene === "final-small") {
+    return { ...base, mode: "corner", message: "Oyun süresi", end: Date.now() - 5000, left: 0, finished: true,
+      finishedAt: Date.now() - 5000, powerOff: true, style: scene === "final" ? "big" : "small",
+      nextStep: "Dişler → kitap → uyku", lastRound: null, lastRoundAvailable: true, lastRoundMinutes: 10,
+      pomo: null, card: { id: 3, kind: "final", until: 0 } };
+  }
+  if (scene === "near") {
+    return { ...base, mode: "corner", message: "Uyku vaktine", end: Date.now() + 9 * MIN, left: 9 * MIN, near: true,
+      pomo: null, card: { id: 2, kind: "corner", until: 0 } };
+  }
   if (scene === "corner") {
     return { ...base, mode: "corner", message: "Uyku vaktine", end: Date.now() + 4 * MIN + 12000, left: 4 * MIN + 12000,
       pomo: null, card: { id: 2, kind: "corner", until: 0 } };

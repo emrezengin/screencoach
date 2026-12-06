@@ -34,5 +34,6 @@ make phone     "1320:0:0.09 1320:0.16:0.09 1320:0.32:0.09 1760:0.48:0.18" "Telef
 make absent    "880:0:0.55 587:0.6:0.8"                                  "Masaya dön, ders zamanı."
 make sleep     "523:0:0.18 659:0.18:0.18 784:0.36:0.18 1047:0.54:0.45"    "Uyuma! Kalk, biraz esne ve derse devam et."
 make gameStart "784:0:0.14 1175:0.16:0.3"                                "Oyun süresi başladı. İyi eğlenceler!"
+make close     "660:0:0.2 660:0.3:0.2 660:0.6:0.2 440:0.9:0.5"         "Ekrana çok yakınsın. Lütfen biraz geri çekil."
 make gameOver  "392:0:0.35 370:0.4:0.35 349:0.8:0.35 330:1.2:0.9"        "Oyun süresi bitti. Kolu bırakma zamanı."
 rm -rf "$TMP"

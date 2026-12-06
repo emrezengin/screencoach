@@ -58,6 +58,12 @@ load_env(HERE / ".env")
 env = os.environ.get
 TV_URL = env("TV_URL", "http://TV_IP:8899").rstrip("/")
 # Same PIN as app/service/pin.txt on the TV (tools/set-pin.sh writes both).
+# Too close to the screen (calibrated from the phone page, kept in near.json)
+NEAR_ENABLED = env("NEAR", "1") == "1"
+NEAR_RATIO = float(env("NEAR_RATIO", "0.85"))  # person at least this tall vs. the calibrated height
+NEAR_SPOT = float(env("NEAR_SPOT", "0.2"))  # and within this distance of the calibrated spot (frame = 1)
+NEAR_FRAMES = int(env("NEAR_FRAMES", "2"))  # consecutive frames before darkening / before clearing
+POWER_OFF_DELAY = float(env("POWER_OFF_DELAY_SECONDS", "60"))
 TV_HEADERS = {"X-ScreenCoach-Pin": env("SCREENCOACH_PIN", "")} if env("SCREENCOACH_PIN") else {}
 FRAME_URL = env("FRAME_URL", "http://127.0.0.1:1984/api/frame.jpeg?src=calisma")
 GO2RTC = env("GO2RTC_URL", "http://127.0.0.1:1984")
@@ -187,7 +193,8 @@ class Watcher:
         if pose.boxes is not None and len(pose.boxes):
             kps = pose.keypoints.data.tolist() if pose.keypoints is not None else [None] * len(pose.boxes)
             people = list(zip(pose.boxes.xyxy.tolist(), kps))
-        found = {"people": len(people), "phone": False, "controller": False, "desk": 0, "down": False}
+        found = {"people": len(people), "phone": False, "controller": False, "desk": 0, "down": False,
+                 "big": biggest(people, w, h)}
         if people:
             det = self.det(image, conf=PHONE_CONF, classes=[PHONE], verbose=False)[0]
             world = self.world(image, conf=CONTROLLER_CONF, verbose=False)[0]
@@ -447,6 +454,97 @@ def tv_state():
         return None
 
 
+def biggest(people, w, h):
+    """(centre x, centre y, height) of the tallest person, as fractions of the frame, or None."""
+    if not people:
+        return None
+    x1, y1, x2, y2 = max((b for b, _ in people), key=lambda b: b[3] - b[1])
+    return ((x1 + x2) / 2 / w, (y1 + y2) / 2 / h, (y2 - y1) / h)
+
+
+class Near:
+    """Darkens the TV while a child stands too close to it.
+
+    The phone page asks for a calibration while the child stands at the "too close" spot; the tallest
+    person in that frame becomes the reference. Later, someone at least NEAR_RATIO as tall within
+    NEAR_SPOT of that spot counts as too close. Nothing but these three numbers is stored.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.ref = None
+        self.cal_id = None
+        self.hits = self.misses = 0
+        self.active = False
+        try:
+            self.ref = json.loads(path.read_text())
+        except (OSError, ValueError):
+            pass
+
+    def close(self, big):
+        if not (self.ref and big):
+            return False
+        cx, cy, hr = big
+        return (hr >= self.ref["h"] * NEAR_RATIO and abs(cx - self.ref["x"]) <= NEAR_SPOT
+                and abs(cy - self.ref["y"]) <= NEAR_SPOT)
+
+    def step(self, found, tv, post):
+        cal = tv.get("nearCalibrate") or {}
+        if cal.get("id") and cal["id"] != self.cal_id and not cal.get("result"):
+            self.cal_id = cal["id"]
+            big = found.get("big")
+            if big:
+                self.ref = {"x": round(big[0], 3), "y": round(big[1], 3), "h": round(big[2], 3)}
+                self.path.write_text(json.dumps(self.ref))
+                post("/api/near-calibrated", {"ok": True, "text": "Yakınlık ayarı kaydedildi ✓"})
+                print(time.strftime("%H:%M:%S"), "near calibrated:", self.ref, flush=True)
+            else:
+                post("/api/near-calibrated", {"ok": False, "text": "Kamerada kimse görünmedi, tekrar deneyin."})
+        if not NEAR_ENABLED:
+            return False
+        if self.close(found.get("big")):
+            self.hits, self.misses = self.hits + 1, 0
+        else:
+            self.hits, self.misses = 0, self.misses + 1
+        if not self.active and self.hits >= NEAR_FRAMES:
+            self.active = True
+            speak("close")
+            print(time.strftime("%H:%M:%S"), "too close to the screen", flush=True)
+        elif self.active and self.misses >= NEAR_FRAMES:
+            self.active = False
+            post("/api/near", {"on": False})
+        if self.active:
+            post("/api/near", {"on": True})  # refreshed every frame; the TV clears it on its own if we stop
+        return self.active
+
+
+class PowerOff:
+    """Turns the TV off once per finished countdown when the phone asked for it (see tv_power.py)."""
+
+    def __init__(self):
+        self.done_at = None  # finishedAt of the countdown already handled
+        self.host = TV_URL.split("//")[-1].split(":")[0].split("/")[0]
+
+    def check(self, tv):
+        if not (tv.get("finished") and tv.get("powerOff") and tv.get("finishedAt")):
+            return
+        if tv["finishedAt"] == self.done_at:
+            return
+        if tv.get("serverNow", 0) - tv["finishedAt"] < POWER_OFF_DELAY * 1000:
+            return
+        last_round = tv.get("lastRound") or {}
+        if last_round.get("status") == "asked" and tv.get("serverNow", 0) - last_round.get("at", 0) < 120000:
+            return  # wait for the parent's answer to "finish this match"
+        self.done_at = tv["finishedAt"]
+        try:
+            import tv_power
+            ok = tv_power.turn_off(self.host)
+        except Exception as e:  # missing token or library: keep watching
+            ok = False
+            print("TV power-off error:", e, flush=True)
+        print(time.strftime("%H:%M:%S"), "TV power-off:", "done" if ok else "not done", flush=True)
+
+
 def grab():
     r = requests.get(FRAME_URL, timeout=20)
     r.raise_for_status()
@@ -456,6 +554,8 @@ def grab():
 def run(args):
     w = Watcher(debug=args.debug)
     aim = Aim()
+    power = PowerOff()
+    near = Near(HERE / "near.json")
     if aim.device:
         aim.recenter(time.time(), "start")  # begin from the centre so the reference is the normal view
     if args.image:
@@ -467,6 +567,7 @@ def run(args):
         if tv is None:
             time.sleep(30)  # TV off or unreachable: the camera is not read
             continue
+        power.check(tv)
         try:
             frame = grab()
             if aim.check(frame, time.time()):
@@ -478,9 +579,12 @@ def run(args):
             time.sleep(INTERVAL)
             continue
         w.step(found, tv, time.time())
+        too_close = near.step(found, tv, w.post)
         if args.verbose:
             print(time.strftime("%H:%M:%S"), found, f"game {w.day.used:.1f}/{GAME_LIMIT_MINUTES:g}", flush=True)
-        time.sleep(INTERVAL)
+        # Check faster while someone is near the screen or a calibration is waiting.
+        busy = too_close or near.hits or (tv.get("nearCalibrate") or {}).get("result") is None and tv.get("nearCalibrate")
+        time.sleep(1 if busy else INTERVAL)
 
 
 if __name__ == "__main__":

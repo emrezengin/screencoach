@@ -51,6 +51,14 @@
   <button data-v="pomodoro">&#128218; Ders<br><small>Pomodoro</small></button>
 </div>
 
+<div id="styleBox">
+<label>Uyarı stili</label>
+<div class="seg" id="style">
+  <button data-v="big" class="on">Büyük çocuk<br><small>5 dk / 1 dk uyarı, son 10 sn</small></button>
+  <button data-v="small">Küçük çocuk<br><small>sayaçsız, sakin bitiş</small></button>
+</div>
+</div>
+
 <label>Mesaj</label>
 <textarea id="msg" rows="2">Uyku vaktine</textarea>
 
@@ -67,6 +75,10 @@
 <label>Kalan süre (dakika)</label>
 <div class="row" id="chips"></div>
 <input id="min" type="number" inputmode="numeric" min="1" max="240" value="30" style="margin-top:8px">
+<label>Bitince sırada ne var? <small>(her bitişte TV'de aynı satır)</small></label>
+<input id="next" type="text" maxlength="80" placeholder="Dişler → kitap → uyku"
+  style="width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:12px;border:1px solid #334;background:#171b38;color:#fff">
+<label class="check"><input type="checkbox" id="pOff"> Süre bitince TV'yi kapat <small>(1 dk sonra)</small></label>
 </div>
 
 
@@ -78,7 +90,17 @@
 </div>
 <button class="alt" id="now">Sadece mesaj göster (sayaçsız)</button>
 
+<div id="ask" style="display:none">
+  <div id="st2" style="margin-top:18px;font-size:17px">&#127918; Çocuk maçı bitirmek için son tur istiyor.</div>
+  <div class="two"><button class="main" id="lrYes">Onayla</button><button class="alt" id="lrNo">Reddet</button></div>
+</div>
 <div id="st">…</div>
+
+<label>Ekrana fazla yaklaşınca</label>
+<small>Kamera, çocuk TV'ye çok yaklaşırsa ekranı karartır ve "Ekrandan uzaklaş" der. Ayar için çocuğu "fazla yakın"
+saydığınız yerde ayakta tutun, sonra basın.</small>
+<button class="alt" id="nearCal">Yakınlık ayarı yap</button>
+<div id="nearMsg" style="margin-top:8px;color:#aab"></div>
 
 <script>
 var $ = function (id) { return document.getElementById(id); };
@@ -92,6 +114,7 @@ var DEFAULT_MSG = { hdmi: "Uyku vaktine", tv: "Uyku vaktine", card: "Çocuklar, 
     if (known) { $("msg").value = DEFAULT_MSG[mode]; }
     $("pomoBox").style.display = mode === "pomodoro" ? "block" : "none";
     $("timeBox").style.display = mode === "pomodoro" ? "none" : "block";
+    $("styleBox").style.display = mode === "pomodoro" ? "none" : "block";
   };
 });
 [10, 15, 20, 30, 45, 60].forEach(function (m) {
@@ -104,6 +127,15 @@ function mark() {
   [].forEach.call(document.querySelectorAll(".chip"), function (b) { b.classList.toggle("on", b.textContent === $("min").value + " dk"); });
 }
 $("min").oninput = mark; mark();
+
+var style = "big";
+function setStyle(v) {
+  style = v === "small" ? "small" : "big";
+  [].forEach.call(document.querySelectorAll("#style button"), function (x) { x.classList.toggle("on", x.getAttribute("data-v") === style); });
+  try { localStorage.setItem("screencoachStyle", style); } catch (e) {}
+}
+[].forEach.call(document.querySelectorAll("#style button"), function (b) { b.onclick = function () { setStyle(b.getAttribute("data-v")); }; });
+try { setStyle(localStorage.getItem("screencoachStyle") || "big"); } catch (e) {}
 
 var PIN_KEY = "screencoachPin";
 function getPin() { try { return localStorage.getItem(PIN_KEY) || ""; } catch (e) { return ""; } }
@@ -139,18 +171,32 @@ $("go").onclick = function () {
     return act("/api/start", { mode: "pomodoro", message: $("msg").value, work: +$("pWork").value,
       shortBreak: +$("pShort").value, longBreak: +$("pLong").value, rounds: +$("pRounds").value });
   }
-  act("/api/start", { message: $("msg").value, minutes: +$("min").value, mode: mode === "card" ? "card" : "corner", source: mode === "tv" ? "tv" : "hdmi" });
+  act("/api/start", { message: $("msg").value, minutes: +$("min").value, mode: mode === "card" ? "card" : "corner",
+    source: mode === "tv" ? "tv" : "hdmi", powerOff: $("pOff").checked, style: style, nextStep: $("next").value.trim() });
 };
+try { $("next").value = localStorage.getItem("screencoachNext") || ""; } catch (e) {}
+$("next").oninput = function () { try { localStorage.setItem("screencoachNext", $("next").value); } catch (e) {} };
+try { $("pOff").checked = localStorage.getItem("screencoachPowerOff") === "1"; } catch (e) {}
+$("pOff").onchange = function () { try { localStorage.setItem("screencoachPowerOff", $("pOff").checked ? "1" : "0"); } catch (e) {} };
 var paused = false;
 $("pause").onclick = function () { act(paused ? "/api/resume" : "/api/pause"); };
 $("now").onclick = function () { act("/api/start", { message: $("msg").value, minutes: 0, mode: "card" }); };
 $("plus5").onclick = function () { act("/api/extend", { minutes: 5 }); };
 $("stop").onclick = function () { act("/api/stop"); };
+$("nearCal").onclick = function () { $("nearMsg").textContent = "Kamera ölçüyor…"; post("/api/near-calibrate").then(poll); };
+$("lrYes").onclick = function () { post("/api/last-round", { action: "approve" }).then(poll); };
+$("lrNo").onclick = function () { post("/api/last-round", { action: "deny" }).then(poll); };
 
 function fmt(ms) { var s = Math.ceil(ms / 1000), m = Math.floor(s / 60), x = s % 60; return m + " dk " + (x < 10 ? "0" : "") + x + " sn"; }
 function show(s) {
   var lines = [];
   var p = s.pomo;
+  var nc = s.nearCalibrate;
+  if (nc) { $("nearMsg").textContent = nc.result ? nc.result.text : "Kamera ölçüyor…"; }
+  if (s.near) { lines.push("&#128064; Çocuk ekrana çok yakın: TV karartıldı."); }
+  var asked = !!(s.finished && s.lastRound && s.lastRound.status === "asked");
+  $("ask").style.display = asked ? "block" : "none";
+  if (asked) { $("lrYes").textContent = "Onayla (+" + s.lastRoundMinutes + " dk)"; }
   $("pause").style.display = p && !p.done ? "block" : "none";
   $("plus5").style.display = p ? "none" : "block";
   if (p) {
@@ -164,7 +210,11 @@ function show(s) {
       var name = seg.kind === "work" ? seg.round + ". tur ders" : seg.kind === "long" ? "uzun mola" : "kısa mola";
       lines.push((paused ? "Duraklatıldı — " : "") + name + ": " + fmt(acc + seg.ms - p.elapsed) + " kaldı.");
     }
-  } else if (s.finished) { lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk."); }
+  } else if (s.finished) {
+    lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk.");
+    if (s.powerOff) { lines.push("TV, bitişten 1 dk sonra kapanır."); }
+  }
+  else if (s.end && s.powerOff) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı. Bitince TV kapanacak."); }
   else if (s.end) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı."); }
   else { lines.push("Aktif sayaç yok."); }
   if (s.game && s.game.limit) { lines.push("Bugünkü oyun süresi: " + Math.round(s.game.used) + " / " + s.game.limit + " dk"); }

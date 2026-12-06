@@ -37,6 +37,18 @@ arka plan var.</sub>
 - 5 dakika kala sayaç turuncu, 1 dakika kala kırmızı olur.
 - **Son 10 saniye (Oyun ve TV modları):** tüm ekran kırmızı yanıp söner, ortada kalan saniye yazar, her saniye uyarı sesi çalar.
 - **Süre bitince:** "İyi geceler" ekranı açılır; kumandayla kapatılamaz, telefondan **İptal** veya **+5 dk** ile kapanır.
+  Telefonda yazılan **"Sırada"** satırı (ör. "Dişler → kitap → uyku") her bitiş ekranında aynı görünür.
+- **Uyarı stili:** *Büyük çocuk* (5 dk / 1 dk renkleri, son 10 sn kırmızı ekran, hatırlatma kartları) veya
+  *Küçük çocuk* (köşede sayı yok, renk/ses geri sayımı yok, sakin "Süre bitti" ekranı). Küçük çocuklarda geri sayım
+  uyarılarının geçişi zorlaştırdığına dair bulgu için `docs/research/` klasörüne bakın.
+- **"Bu maçı bitir":** Bitiş ekranında çocuk kumandada **OK**'e basarak günde bir kez 10 dakikalık son tur isteyebilir;
+  telefonda **Onayla / Reddet** çıkar.
+- **Süre bitince TV'yi kapat (Mac ile):** Telefonda işaretlenirse kamera izleyicisi bitişten 1 dakika sonra TV'yi
+  yerel ağdan kapatır (son tur isteği bekleniyorsa 2 dakika daha bekler). Bir kez eşleştirme gerekir:
+  `vision/.venv/bin/python vision/tv_power.py pair` → TV'de **İzin ver**. Uzaktan açma desteklenmez.
+- **Ekrana fazla yaklaşınca (kamera ile):** Çocuk TV'ye çok yaklaşırsa ekran kararır, "Ekrandan uzaklaş" yazar ve
+  kamera hoparlöründen söylenir; geri çekilince ekran açılır. Telefonda **Yakınlık ayarı yap** ile bir kez ayarlanır
+  (çocuk "fazla yakın" sayılan yerde dururken basılır). Yalnızca o kişinin konumu ve boyu (3 sayı) saklanır.
 - Köşe sayacı ve ders ekranı Geri tuşuyla kapatılırsa 10 saniye içinde geri gelir.
 
 ## Kamera ile takip (isteğe bağlı)
@@ -95,9 +107,8 @@ uzaktan izleme de kapanır) görüntü evden çıkamaz; go2rtc bu durumda da ça
 - Samsung TV'ler başka bir uygulamanın **üstüne** çizim yapılmasına izin vermez. Köşe sayacı, uygulamanın HDMI/TV
   görüntüsünü kendi arkasında göstermesiyle (TVWindow API) çalışır. Bu yüzden YouTube/Netflix gibi uygulamaların
   üstünde köşe sayacı yoktur; onlar için tam ekran kart modu vardır.
-- Tizen 5.5'te TV üzerindeki bir uygulama TV'nin kendi güç tuşuna basamaz; süre bitince TV **otomatik kapanmaz**,
-  "İyi geceler" ekranında kalır.
-- Kontrol sayfasında şifre yoktur: aynı yerel ağdaki herkes sayaç başlatabilir.
+- Tizen 5.5'te TV üzerindeki bir uygulama TV'nin kendi güç tuşuna basamaz. TV'yi kapatma bu yüzden Mac'teki
+  izleyici üzerinden yapılır; izleyici çalışmıyorsa TV "İyi geceler" ekranında kalır.
 
 Test edilen cihaz: 2020 model Samsung Crystal UHD (Tizen 5.5). Tizen 5.0 ve sonrası TV'lerde çalışması beklenir.
 

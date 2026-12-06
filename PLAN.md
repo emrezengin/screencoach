@@ -14,15 +14,15 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 
 1. [x] **Telefon sayfasına PIN.**
    Kabul: PIN'siz istek `401` alır; doğru PIN telefonda hatırlanır; 5 yanlışta 5 dk kilit; TV ekranı ve loopback etkilenmez; izleyici (Mac) bir anahtarla çalışmaya devam eder.
-2. [ ] **TV'yi Mac'ten kapatma denemesi** (`KEY_POWEROFF`, yerel WebSocket).
-   Kabul: TV bir kez izin ister; sonra `vision/tv_power.py off` TV'yi kapatır. Çalışırsa "Süre bitince kapat" seçeneği telefona gelir. Çalışmazsa sonuç README'ye yazılır, Broadlink adımına geçilir.
-3. [ ] **"Bu maçı bitir" (tek seferlik son tur).**
+2. [x] **TV'yi Mac'ten kapatma denemesi** (`KEY_POWEROFF`, yerel WebSocket).
+   Kabul: TV bir kez izin ister; sonra `vision/tv_power.py off` TV'yi kapatır (test edildi ✓). Uzaktan açma çalışmıyor (standby'da KEY_POWER etkisiz).
+3. [x] **"Bu maçı bitir" (tek seferlik son tur).**
    Kabul: süre bitince ekranda "Son tur ister misin?" çıkar; telefondan onaylanınca en fazla 10 dk eklenir; günde bir kez.
-4. [ ] **Uyarı stili: Küçük / Büyük.**
+4. [x] **Uyarı stili: Küçük / Büyük.**
    Kabul: Küçük'te 5 dk/1 dk uyarıları ve kırmızı geri sayım yok, bitişte sakin "Süre bitti" kartı; Büyük bugünkü davranış.
-5. [ ] **Ekrana fazla yaklaşınca karart.**
+5. [x] **Ekrana fazla yaklaşınca karart.**
    Kabul: çocuk TV'ye eşik mesafeden yakın birkaç saniye durursa TV kararır, "Ekrandan uzaklaş" yazar ve kamera hoparlöründen söylenir; uzaklaşınca ekran geri gelir. Eşik telefondan/`.env`'den ayarlanır.
-6. [ ] **Bitişte sabit "sonraki adım" kartı** (ör. "Dişler → kitap → uyku").
+6. [x] **Bitişte sabit "sonraki adım" kartı** (ör. "Dişler → kitap → uyku").
    Kabul: metin telefondan düzenlenir, her bitişte aynı kart görünür.
 
 ## Faz 2 — Güvenilirlik

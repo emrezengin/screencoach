@@ -8,9 +8,9 @@ RT="$HOME/Library/Application Support/ScreenCoach"
 PLIST="$HOME/Library/LaunchAgents/com.screencoach.watcher.plist"
 
 mkdir -p "$RT/bin" "$RT/weights"
-cp "$SRC/watcher.py" "$SRC/start.sh" "$RT/"
+cp "$SRC/watcher.py" "$SRC/tv_power.py" "$SRC/start.sh" "$RT/"
 cp "$SRC/bin/go2rtc" "$RT/bin/"
-for f in .env go2rtc.yaml yolo11n.pt yolo11n-pose.pt yolov8s-worldv2.pt; do
+for f in .env tv-token.txt go2rtc.yaml yolo11n.pt yolo11n-pose.pt yolov8s-worldv2.pt; do
   [ -f "$SRC/$f" ] && cp "$SRC/$f" "$RT/"
 done
 [ -f "$SRC/../weights/clip/ViT-B-32.pt" ] && mkdir -p "$RT/weights/clip" && cp -n "$SRC/../weights/clip/ViT-B-32.pt" "$RT/weights/clip/" || true
@@ -24,6 +24,7 @@ if [ ! -x "$RT/.venv/bin/python" ]; then
   "$RT/.venv/bin/python" -m pip install -q --upgrade pip
   "$RT/.venv/bin/python" -m pip install -q ultralytics requests python-miio "git+https://github.com/ultralytics/CLIP.git"
 fi
+"$RT/.venv/bin/python" -c "import samsungtvws" 2>/dev/null || "$RT/.venv/bin/python" -m pip install -q samsungtvws
 # Keep ultralytics downloads (CLIP) next to the runtime.
 "$RT/.venv/bin/python" -c "from ultralytics import settings; settings.update(weights_dir='$RT/weights', sync=False)"
 

@@ -28,7 +28,12 @@ vision/*.jpg
 vision/snapshots/
 vision/go2rtc.log
 vision/state.json
+vision/near.json
 weights/
 vision/weights/
 vision/watcher.log
 vision/sounds/
+
+# TV remote token (tv_power.py)
+vision/tv-token.txt
+__pycache__/

@@ -26,6 +26,8 @@
   .wrap { position: absolute; left: 160px; top: 0; bottom: 0; width: 1300px; display: flex; flex-direction: column; justify-content: center; }
   .label { font-size: 40px; letter-spacing: 4px; text-transform: uppercase; color: #9aa4ff; margin-bottom: 24px; }
   .msg { font-size: 96px; font-weight: 700; line-height: 1.12; }
+  .next { font-size: 60px; font-weight: 600; color: #ffe08a; margin-top: 40px; }
+  .next:empty { display: none; }
   .count { margin-top: 56px; font-size: 64px; color: #c9ceff; }
   .count b { font-size: 150px; color: #fff; font-variant-numeric: tabular-nums; display: block; line-height: 1; margin-top: 10px; }
   .bar { margin-top: 48px; height: 16px; width: 1000px; border-radius: 8px; background: rgba(255,255,255,.12); overflow: hidden; }
@@ -72,6 +74,11 @@
     box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: nudgeIn .4s ease-out, pulse2 1.2s ease-in-out .4s infinite; }
   .nudge small { display: block; font-size: 34px; font-weight: 600; opacity: .85; margin-top: 6px; }
   body.nudging .nudge { display: block; }
+  .close { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; background: rgba(0, 0, 0, 0.93);
+    color: #fff; text-align: center; padding-top: 30vh; box-sizing: border-box; }
+  .close b { display: block; font-size: 96px; line-height: 1.2; }
+  .close span { display: block; font-size: 40px; color: #b9c0ff; margin-top: 28px; }
+  body.tooClose .close { display: block; }
   @keyframes nudgeIn { from { transform: translateY(-100%); } to { transform: translateY(0); } }
   @keyframes pulse2 { 50% { filter: brightness(1.18); } }
 
@@ -101,6 +108,7 @@
   <div class="wrap">
     <div class="label" id="label">Uyku vakti</div>
     <div class="msg" id="msg"></div>
+    <div class="next" id="next"></div>
     <div class="count" id="count"><span id="countText">Kalan süre</span><b id="clock">--:--</b></div>
     <div class="bar" id="bar"><i id="fill" style="width:100%"></i></div>
   </div>
@@ -134,6 +142,7 @@
 <div class="nudge" id="nudge"><span id="nudgeText"></span><small id="nudgeSub">Kamera ders sırasında masayı kontrol ediyor</small></div>
 <div class="photo" id="photo"><img id="photoImg" alt=""><span id="photoCaption"></span></div>
 <div class="edge" id="edge"></div>
+<div class="close" id="close"><b>&#128064; Ekrandan uzaklaş</b><span>Geri çekilince ekran açılacak</span></div>
 <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
 <script>
 (function () {
@@ -306,7 +315,8 @@
     absent: { type: "sine", notes: [[880, 0, 0.55], [587, 0.6, 0.8]] },
     sleep: { type: "triangle", notes: [[523, 0, 0.18], [659, 0.18, 0.18], [784, 0.36, 0.18], [1047, 0.54, 0.45]] },
     gameStart: { type: "triangle", notes: [[784, 0, 0.14], [1175, 0.16, 0.3]] },
-    gameOver: { type: "sawtooth", notes: [[392, 0, 0.35], [370, 0.4, 0.35], [349, 0.8, 0.35], [330, 1.2, 0.9]] }
+    gameOver: { type: "sawtooth", notes: [[392, 0, 0.35], [370, 0.4, 0.35], [349, 0.8, 0.35], [330, 1.2, 0.9]] },
+    close: { type: "sine", notes: [[660, 0, 0.2], [660, 0.3, 0.2], [660, 0.6, 0.2], [440, 0.9, 0.5]] }
   };
   function play(name) {
     var sound = SOUNDS[name];
@@ -389,15 +399,25 @@
     setCorner(false);
     $("label").textContent = label;
     $("msg").textContent = message;
+    $("next").textContent = "";
     $("count").className = clock ? "count" : "count hidden";
     $("bar").className = clock ? "bar" : "bar hidden";
   }
 
+  var nearShown = false, nearOpened = false;
+  function renderNear(s) {
+    document.body.classList.toggle("tooClose", !!s.near);
+    if (s.near && !nearShown) { play("close"); }
+    nearShown = !!s.near;
+  }
   function render(s) {
     last = s;
     offset = s.serverNow - Date.now();
+    renderNear(s);
     var card = s.card;
     if (!card) {
+      if (s.near) { nearOpened = true; return; } // opened only to darken the screen
+      if (nearOpened) { nearOpened = false; leave(); return; }
       if (cardId) { leave(); return; }
       full("ScreenCoach", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
       $("hint").textContent = "Çıkmak için Geri tuşuna basın";
@@ -422,11 +442,19 @@
     if (card.kind === "corner") {
       setCorner(true, s.source);
       $("badgeText").textContent = s.message || "Uyku vaktine";
+      $("badgeClock").style.display = s.style === "small" ? "none" : "";
     } else if (card.kind === "final") {
-      full("Süre doldu", s.finalText || "İyi geceler! Hadi yatağa, televizyonu kapatalım.", false);
-      $("hint").textContent = "";
+      var lr = s.lastRound && s.lastRound.status;
+      var extra = lr === "asked" ? " Son tur isteğin gönderildi, cevap bekleniyor…"
+        : lr === "denied" ? " Son tur bugün yok."
+        : s.powerOff ? " TV birazdan kapanacak." : "";
+      var calm = s.style === "small";
+      full(calm ? "Süre bitti" : "Süre doldu",
+        (s.finalText || (calm ? "ScreenCoach zamanı bitirdi." : "İyi geceler! Hadi yatağa, televizyonu kapatalım.")) + extra, false);
+      $("next").textContent = s.nextStep ? "Sırada: " + s.nextStep : "";
+      $("hint").textContent = s.lastRoundAvailable ? "Maçı bitirmek için " + s.lastRoundMinutes + " dk son tur istersen OK'e bas" : "";
     } else {
-      full(s.label || "Uyku vakti", s.message || "Çocuklar, hadi uyku vakti!", !!s.end);
+      full(s.label || "Uyku vakti", s.message || "Çocuklar, hadi uyku vakti!", !!s.end && s.style !== "small");
       $("hint").textContent = "Kapatmak için OK veya Geri tuşuna basın";
     }
     tickClock();
@@ -447,6 +475,7 @@
     if (!s.end) { return; }
     var left = Math.max(0, s.end - t);
     var secLeft = Math.ceil(left / 1000);
+    if (s.style === "small") { setLast10(false); $("badge").className = "badge"; return; } // calm: no countdown cues
     setLast10(left > 0 && left <= 10000);
     if (left > 0 && left <= 10000) { $("edge").textContent = String(secLeft); }
     if (left > 0 && left <= 10000 && secLeft !== lastBeep) {
@@ -484,7 +513,13 @@
     if (e.keyCode === 13 || e.keyCode === 10009) {
       e.preventDefault();
       var kind = last && last.card && last.card.kind;
-      if (kind === "final" || ((kind === "corner" || kind === "pomodoro") && e.keyCode === 13)) { return; }
+      if (kind === "final") {
+        if (e.keyCode === 13 && last.lastRoundAvailable) {
+          fetch(API + "/api/last-round", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ask" }) });
+        }
+        return;
+      }
+      if ((kind === "corner" || kind === "pomodoro") && e.keyCode === 13) { return; }
       if (cardId && kind !== "corner" && kind !== "pomodoro") { dismiss(); } else { leave(); }
     }
   });

@@ -20,6 +20,9 @@ var STICKY_HIDDEN_MS = 10000; // corner mode: reopen the counter after it has be
 var STICKY_CHECK_MS = 3000;
 var MAX_BODY = 8192;
 var MAX_PHOTO_BODY = 600000; // one downscaled JPEG from the camera watcher, base64
+var NEAR_HOLD_MS = 15000; // "too close" stays on this long after the watcher's last report
+var LAST_ROUND_MINUTES = 10; // "finish this match": one extra round per day, approved from the phone
+var LAST_ROUND_WAIT_MS = 2 * 60 * 1000; // an unanswered request expires after this
 var PIN_MAX_FAILS = 5; // wrong PINs from one address before it is locked out
 var PIN_LOCK_MS = 5 * 60 * 1000;
 
@@ -35,15 +38,23 @@ var state = {
   mode: "corner", // "corner" | "card" | "pomodoro"
   label: "", // small heading on full-screen cards (default "Uyku vakti")
   finalText: "", // text of the time-is-up screen (default good-night text)
+  nextStep: "", // the same "what comes next" line on every time-is-up screen, e.g. "Dişler → kitap → uyku"
   game: null, // daily game time reported by the camera watcher: { used, limit } in minutes
   photo: null, // camera snapshot shown on the TV: { id, caption, until } (the JPEG itself is in photoData)
   nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
+  near: null, // child too close to the screen, reported by the camera watcher: { since, until }
+  nearCalibrate: null, // calibration request from the phone: { id, result: null | { ok, text } }
+  style: "big", // warnings: "big" (5 min / 1 min colours, red last 10 s, reminder cards) | "small" (calm, no countdown)
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
   end: 0, // countdown end (ms), 0 = no countdown
   cardSeconds: CARD_SECONDS_DEFAULT,
   pending: [],
   finalShown: false,
+  finishedAt: 0, // when the time-is-up screen appeared (ms)
+  lastRound: null, // { status: "asked" | "approved" | "denied", at: ms } for the current time-is-up screen
+  lastRoundDay: "", // local date (YYYY-MM-DD) on which the extra round was used
+  powerOff: false, // the camera watcher on the Mac turns the TV off a minute after time is up
   hiddenSince: 0,
   card: null // { id, kind: "start"|"reminder"|"final"|"message"|"corner", until: ms or 0 }
 };
@@ -129,6 +140,9 @@ function reset() {
   state.end = 0;
   state.pending = [];
   state.finalShown = false;
+  state.finishedAt = 0;
+  state.lastRound = null;
+  state.powerOff = false;
   state.seq += 1;
   state.card = null;
 }
@@ -146,6 +160,8 @@ function tick() {
   if (left <= 0) {
     if (!state.finalShown) {
       state.finalShown = true;
+      state.finishedAt = now();
+      state.lastRound = null; // a new time-is-up screen starts without a request
       showCard("final", 0); // stays until cancelled or extended from the phone
     }
     return;
@@ -274,17 +290,20 @@ function start(body) {
   reset();
   state.label = String(body.label || "").slice(0, 40);
   state.finalText = String(body.finalText || "").slice(0, 120);
+  if (typeof body.nextStep === "string") { state.nextStep = body.nextStep.slice(0, 80); }
   if (body.mode === "pomodoro") { return startPomodoro(body); }
   state.message = String(body.message || "").slice(0, 200);
   state.mode = body.mode === "card" ? "card" : "corner";
   state.source = body.source === "tv" ? "tv" : "hdmi";
+  state.style = body.style === "small" ? "small" : "big";
+  state.powerOff = (body.powerOff === true || body.powerOff === "true") && minutes > 0;
   state.cardSeconds = Math.max(5, Math.min(120, Number(body.cardSeconds) || CARD_SECONDS_DEFAULT));
   if (minutes > 0) {
     state.end = now() + minutes * 60000;
     if (state.mode === "corner") {
       showCard("corner", 0);
     } else {
-      state.pending = REMINDER_MINUTES.filter(function (m) { return m < minutes; });
+      state.pending = state.style === "small" ? [] : REMINDER_MINUTES.filter(function (m) { return m < minutes; });
       showCard("start", state.cardSeconds);
     }
   } else {
@@ -303,11 +322,45 @@ function extend(minutes) {
     if (wasFinal || !state.card) { showCard("corner", 0); }
   } else {
     var leftMin = (state.end - now()) / 60000;
-    state.pending = REMINDER_MINUTES.filter(function (m) { return m < leftMin; });
+    state.pending = state.style === "small" ? [] : REMINDER_MINUTES.filter(function (m) { return m < leftMin; });
     if (wasFinal) { state.card = null; }
   }
 }
 
+function today() {
+  var d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function lastRoundAvailable() {
+  return state.finalShown && state.mode !== "pomodoro" && state.lastRoundDay !== today() &&
+    (!state.lastRound || (state.lastRound.status === "asked" && now() - state.lastRound.at > LAST_ROUND_WAIT_MS));
+}
+// action: "ask" (TV remote OK on the time-is-up screen), "approve" or "deny" (phone).
+function lastRound(action) {
+  var r = state.lastRound;
+  if (action === "ask") {
+    if (!lastRoundAvailable()) { return false; }
+    state.lastRound = { status: "asked", at: now() };
+    return true;
+  }
+  if (!r || r.status !== "asked" || !state.finalShown) { return false; }
+  if (action === "approve") {
+    state.lastRoundDay = today();
+    extend(LAST_ROUND_MINUTES);
+    state.lastRound = { status: "approved", at: now() };
+    return true;
+  }
+  state.lastRound = { status: "denied", at: now() };
+  return true;
+}
+// Too close to the screen: the TV darkens while the watcher keeps reporting it.
+function near(on) {
+  if (!on) { state.near = null; return; }
+  var fresh = !state.near || state.near.until < now();
+  state.near = { since: fresh ? now() : state.near.since, until: now() + NEAR_HOLD_MS };
+  if (fresh) { launchUi(); }
+}
+var nearCalibrateSeq = 0;
 function dismiss(id) {
   if (!state.card || (id && state.card.id !== id)) { return; }
   // The final screen and the corner counter cannot be dismissed from the remote.
@@ -324,6 +377,15 @@ function snapshot() {
     end: state.end,
     left: state.end ? Math.max(0, state.end - now()) : 0,
     finished: state.finalShown,
+    finishedAt: state.finishedAt,
+    lastRound: state.lastRound,
+    lastRoundAvailable: lastRoundAvailable(),
+    lastRoundMinutes: LAST_ROUND_MINUTES,
+    powerOff: state.powerOff,
+    style: state.style,
+    nextStep: state.nextStep,
+    near: !!(state.near && state.near.until > now()),
+    nearCalibrate: state.nearCalibrate,
     phase: pomoPhase(),
     label: state.label,
     finalText: state.finalText,
@@ -405,7 +467,7 @@ function handle(req, res) {
       }, MAX_PHOTO_BODY);
     }
   }
-  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
+  var actions = ["/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -417,6 +479,12 @@ function handle(req, res) {
       else if (path === "/api/game-status") {
         state.game = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
       }
+      else if (path === "/api/near") { near(body.on === true || body.on === "true"); }
+      else if (path === "/api/near-calibrate") { nearCalibrateSeq += 1; state.nearCalibrate = { id: nearCalibrateSeq, result: null }; }
+      else if (path === "/api/near-calibrated") {
+        if (state.nearCalibrate) { state.nearCalibrate.result = { ok: body.ok === true, text: String(body.text || "").slice(0, 120) }; }
+      }
+      else if (path === "/api/last-round") { return json(res, 200, { ok: lastRound(String(body.action || "")) }); }
       else if (path === "/api/nudge") { return json(res, 200, { shown: nudge(body), phase: pomoPhase() }); }
       else { dismiss(Number(body.id) || 0); }
       json(res, 200, snapshot());
