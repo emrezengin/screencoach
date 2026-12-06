@@ -27,3 +27,4 @@ vision/go2rtc.log
 vision/state.json
 weights/
 vision/weights/
+vision/watcher.log

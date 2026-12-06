@@ -49,6 +49,9 @@ kaydedilmez ve dışarı gönderilmez; TV'ye yalnızca kısa komutlar gider. TV 
 | Ders sırasında masada eksik çocuk (90 sn) | "Masaya dön, ders zamanı!" (kamera masaya bakıyorsa açılır) |
 | Ders sırasında baş masada (3 dk) | "Uyuma! Kalk, biraz esne ve devam et." (kamera masaya bakıyorsa açılır) |
 
+Her uyarının kendi sesi vardır: telefon için hızlı tiz "bip-bip-bip", masaya dön için iki ton zil, uyuma için yükselen
+uyandırma notaları, oyun başlarken kısa neşeli iki nota, oyun süresi bitince alçalan "üzgün trombon".
+
 Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür. Tüm süreler ve eşikler
 `vision/.env` dosyasından değiştirilebilir.
 
@@ -61,7 +64,9 @@ Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfas�
    ekleyin. RTSP veren kameralarda `rtsp://…` adresi yeterlidir.
 2. `python3 -m venv vision/.venv && vision/.venv/bin/pip install ultralytics requests git+https://github.com/ultralytics/CLIP.git`
 3. `vision/.env.example` dosyasını `vision/.env` olarak kopyalayıp TV adresini ve kuralları yazın.
-4. `vision/start.sh --verbose` ile başlatın. Kamera açısını kontrol etmek için `--debug` işaretli karelerini
+4. `vision/start.sh --verbose` ile elle başlatın ya da `vision/install-agent.sh` ile Mac açılışında kendiliğinden
+   başlayan bir LaunchAgent olarak kurun (macOS arka plan programlarının Belgeler klasörünü okumasına izin vermediği için
+   çalışan kopya `~/Library/Application Support/UykuVakti` altına kopyalanır; kod değişince betiği yeniden çalıştırın). Kamera açısını kontrol etmek için `--debug` işaretli karelerini
    `vision/snapshots/` klasörüne kaydeder.
 
 Gizlilik notu: Xiaomi kameralarda görüntü yerel ağdan alınır; go2rtc her bağlantıda yalnızca oturum anahtarı için
@@ -137,6 +142,7 @@ tools/make_icon.py    Uygulama simgesini üretir
 tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
 vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
 vision/start.sh       go2rtc + izleyiciyi başlatır
+vision/install-agent.sh  İzleyiciyi Mac açılışında başlayan LaunchAgent olarak kurar / günceller
 docs/                 Ekran görüntüleri
 ```
 

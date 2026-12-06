@@ -211,7 +211,11 @@
     if (on) {
       $("nudgeText").textContent = n.text;
       $("nudgeSub").textContent = n.kind === "absent" || n.kind === "sleep" ? "Kamera ders sırasında masayı kontrol ediyor" : "Kamera odayı kontrol ediyor";
-      if (n.id !== lastNudge) { lastNudge = n.id; beep(false); setTimeout(function () { beep(false); }, 400); }
+      if (n.id !== lastNudge) {
+        lastNudge = n.id;
+        play(SOUNDS[n.kind] ? n.kind : "absent");
+        setTimeout(function () { play(SOUNDS[n.kind] ? n.kind : "absent"); }, 1800); // repeat once
+      }
     }
   }
 
@@ -270,6 +274,38 @@
     $("pDots").innerHTML = html;
     $("pDots").style.display = "flex";
     $("pRounds").textContent = filled + " / " + total;
+  }
+
+  // Distinct sound per warning so the children can tell them apart without looking.
+  // Each note: [frequency Hz, start s, length s].
+  var SOUNDS = {
+    phone: { type: "square", notes: [[1320, 0, 0.09], [1320, 0.16, 0.09], [1320, 0.32, 0.09], [1760, 0.48, 0.18]] },
+    absent: { type: "sine", notes: [[880, 0, 0.55], [587, 0.6, 0.8]] },
+    sleep: { type: "triangle", notes: [[523, 0, 0.18], [659, 0.18, 0.18], [784, 0.36, 0.18], [1047, 0.54, 0.45]] },
+    gameStart: { type: "triangle", notes: [[784, 0, 0.14], [1175, 0.16, 0.3]] },
+    gameOver: { type: "sawtooth", notes: [[392, 0, 0.35], [370, 0.4, 0.35], [349, 0.8, 0.35], [330, 1.2, 0.9]] }
+  };
+  function play(name) {
+    var sound = SOUNDS[name];
+    if (!sound) { return; }
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") { audio.resume(); }
+      var t = audio.currentTime;
+      sound.notes.forEach(function (n) {
+        var osc = audio.createOscillator();
+        var gain = audio.createGain();
+        osc.type = sound.type;
+        osc.frequency.value = n[0];
+        gain.gain.setValueAtTime(0.0001, t + n[1]);
+        gain.gain.exponentialRampToValueAtTime(sound.type === "sawtooth" ? 0.18 : 0.35, t + n[1] + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + n[2]);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(t + n[1]);
+        osc.stop(t + n[1] + n[2] + 0.05);
+      });
+    } catch (e) { /* no audio output */ }
   }
 
   function setLast10(on) {
@@ -346,6 +382,10 @@
     }
     if (card.id !== cardId) {
       cardId = card.id;
+      // Game events from the camera watcher get their own sounds.
+      if (card.kind === "corner" && s.message === "Oyun süresi") { play("gameStart"); }
+      if (card.kind === "message" && s.label === "Oyun") { play("gameOver"); }
+      if (card.kind === "final" && s.message === "Oyun süresi") { play("gameOver"); }
       if (s.end) { total = Math.max(total, s.left); }
     }
     renderNudge(s);
