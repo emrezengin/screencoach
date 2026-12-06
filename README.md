@@ -36,17 +36,21 @@ arka plan var.</sub>
 - **Süre bitince:** "İyi geceler" ekranı açılır; kumandayla kapatılamaz, telefondan **İptal** veya **+5 dk** ile kapanır.
 - Köşe sayacı ve ders ekranı Geri tuşuyla kapatılırsa 10 saniye içinde geri gelir.
 
-## Kamera ile ders takibi (isteğe bağlı)
+## Kamera ile takip (isteğe bağlı)
 
-`vision/` klasöründeki izleyici, ders sırasında bir kameradan birkaç saniyede bir kare alır ve YOLO modelleriyle
-(ultralytics `yolo11n`, `yolo11n-pose`) masaya bakar. Yalnızca Pomodoro'nun **ders** bölümlerinde çalışır; molada ve
-ders yokken kameraya bağlanmaz. Kareler bellekte işlenir, kaydedilmez.
+`vision/` klasöründeki izleyici bir kameradan birkaç saniyede bir kare alır ve YOLO modelleriyle (ultralytics
+`yolo11n`, `yolo11n-pose`, kol için açık sözlüklü `yolov8s-worldv2`) odaya bakar. Kareler Mac'te bellekte işlenir,
+kaydedilmez ve dışarı gönderilmez; TV'ye yalnızca kısa komutlar gider. TV kapalıyken kamera okunmaz.
 
-| Durum | TV'de çıkan uyarı |
+| Kural | Ne olur |
 | --- | --- |
-| Beklenen sayıda çocuk masada değil (90 sn) | "Masaya dön, ders zamanı!" |
-| Bir çocuğun yanında telefon var | "Telefonu bırak, derse odaklan!" |
-| Baş uzun süre masada / öne eğik (3 dk) | "Uyuma! Kalk, biraz esne ve devam et." |
+| Elde telefon (15 dk, kısa aralar sayılmaz) | Her zaman: TV'de "15 dakikadır telefondasın. Hadi biraz ara ver!" uyarısı |
+| Elde oyun kolu | Oyun modunda köşe sayacı otomatik başlar; **günde toplam 60 dk**. Süre bitince aynı gün kol tekrar görülürse "Bugünlük oyun süresi bitti" ekranı |
+| Ders sırasında masada eksik çocuk (90 sn) | "Masaya dön, ders zamanı!" (kamera masaya bakıyorsa açılır) |
+| Ders sırasında baş masada (3 dk) | "Uyuma! Kalk, biraz esne ve devam et." (kamera masaya bakıyorsa açılır) |
+
+Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür. Tüm süreler ve eşikler
+`vision/.env` dosyasından değiştirilebilir.
 
 ![Uyarı bandı](docs/nudge.png)
 
@@ -55,14 +59,14 @@ ders yokken kameraya bağlanmaz. Kareler bellekte işlenir, kaydedilmez.
 1. [go2rtc](https://github.com/AlexxIT/go2rtc) ikili dosyasını `vision/bin/go2rtc` olarak koyun. Xiaomi kameralar için
    go2rtc'nin web arayüzünden (`http://127.0.0.1:1984`) Mi Home hesabıyla giriş yapın ve kamerayı `calisma` adıyla
    ekleyin. RTSP veren kameralarda `rtsp://…` adresi yeterlidir.
-2. `python3 -m venv vision/.venv && vision/.venv/bin/pip install ultralytics requests`
-3. `vision/.env.example` dosyasını `vision/.env` olarak kopyalayıp TV adresini, çocuk sayısını ve isterseniz masa
-   bölgesini (`DESK_ZONE`) yazın.
+2. `python3 -m venv vision/.venv && vision/.venv/bin/pip install ultralytics requests git+https://github.com/ultralytics/CLIP.git`
+3. `vision/.env.example` dosyasını `vision/.env` olarak kopyalayıp TV adresini ve kuralları yazın.
 4. `vision/start.sh --verbose` ile başlatın. Kamera açısını kontrol etmek için `--debug` işaretli karelerini
    `vision/snapshots/` klasörüne kaydeder.
 
-Not: Xiaomi kameralarda görüntü yerel ağdan alınır, ama go2rtc her bağlantıda oturum anahtarı için Xiaomi sunucusuna
-kısa bir istek yapar.
+Gizlilik notu: Xiaomi kameralarda görüntü yerel ağdan alınır; go2rtc her bağlantıda yalnızca oturum anahtarı için
+Xiaomi sunucusuna kısa bir istek yapar. Kameranın kendi internet erişimi router'dan kapatılırsa (bulut kaydı ve
+uzaktan izleme de kapanır) görüntü evden çıkamaz; go2rtc bu durumda da çalışır.
 
 ## Sınırlar
 
@@ -108,7 +112,8 @@ modu ve süreyi seçip **Başlat**'a basın.
 | `POST` | `/api/start` | `{"message": "Uyku vaktine", "minutes": 30, "mode": "corner" \| "card", "source": "hdmi" \| "tv"}` |
 | `POST` | `/api/start` (ders) | `{"mode": "pomodoro", "message": "Odaklan!", "work": 25, "shortBreak": 5, "longBreak": 15, "rounds": 4}` |
 | `POST` | `/api/pause` / `/api/resume` | — (yalnızca ders modunda) |
-| `POST` | `/api/nudge` | `{"kind": "absent" \| "phone" \| "sleep", "text": "isteğe bağlı"}` (yalnızca ders bölümünde gösterilir) |
+| `POST` | `/api/nudge` | `{"kind": "absent" \| "phone" \| "sleep", "text": "isteğe bağlı", "anytime": false}` (`anytime` olmadan yalnızca ders bölümünde gösterilir) |
+| `POST` | `/api/game-status` | `{"used": 20, "limit": 60}` (telefon sayfasında gösterilir) |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |
 
@@ -130,7 +135,7 @@ app/
   service/page.html   Telefon kontrol sayfası
 tools/make_icon.py    Uygulama simgesini üretir
 tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
-vision/watcher.py     Kamera ile ders takibi (YOLO), uyarıları TV'ye /api/nudge ile gönderir
+vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
 vision/start.sh       go2rtc + izleyiciyi başlatır
 docs/                 Ekran görüntüleri
 ```

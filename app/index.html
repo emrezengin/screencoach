@@ -121,7 +121,7 @@
   <div class="paused">DURAKLATILDI</div>
   <div class="clockNow" id="pClock"></div>
 </div>
-<div class="nudge" id="nudge"><span id="nudgeText"></span><small>Kamera ders sırasında masayı kontrol ediyor</small></div>
+<div class="nudge" id="nudge"><span id="nudgeText"></span><small id="nudgeSub">Kamera ders sırasında masayı kontrol ediyor</small></div>
 <div class="edge" id="edge"></div>
 <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
 <script>
@@ -210,6 +210,7 @@
     document.body.classList.toggle("nudging", on);
     if (on) {
       $("nudgeText").textContent = n.text;
+      $("nudgeSub").textContent = n.kind === "absent" || n.kind === "sleep" ? "Kamera ders sırasında masayı kontrol ediyor" : "Kamera odayı kontrol ediyor";
       if (n.id !== lastNudge) { lastNudge = n.id; beep(false); setTimeout(function () { beep(false); }, 400); }
     }
   }
@@ -347,6 +348,7 @@
       cardId = card.id;
       if (s.end) { total = Math.max(total, s.left); }
     }
+    renderNudge(s);
     document.body.classList.toggle("pomoMode", card.kind === "pomodoro"); // not "pomo": that class hides
     if (card.kind === "pomodoro") {
       setCorner(false);
@@ -357,10 +359,10 @@
       setCorner(true, s.source);
       $("badgeText").textContent = s.message || "Uyku vaktine";
     } else if (card.kind === "final") {
-      full("Süre doldu", "İyi geceler! Hadi yatağa, televizyonu kapatalım.", false);
+      full("Süre doldu", s.finalText || "İyi geceler! Hadi yatağa, televizyonu kapatalım.", false);
       $("hint").textContent = "";
     } else {
-      full("Uyku vakti", s.message || "Çocuklar, hadi uyku vakti!", !!s.end);
+      full(s.label || "Uyku vakti", s.message || "Çocuklar, hadi uyku vakti!", !!s.end);
       $("hint").textContent = "Kapatmak için OK veya Geri tuşuna basın";
     }
     tickClock();

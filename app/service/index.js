@@ -28,6 +28,9 @@ var state = {
   seq: 0,
   message: "",
   mode: "corner", // "corner" | "card" | "pomodoro"
+  label: "", // small heading on full-screen cards (default "Uyku vakti")
+  finalText: "", // text of the time-is-up screen (default good-night text)
+  game: null, // daily game time reported by the camera watcher: { used, limit } in minutes
   nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   source: "hdmi", // corner mode: "hdmi" (game console) | "tv" (broadcast)
@@ -183,14 +186,24 @@ function pomoPhase() {
   return "";
 }
 
-// Warnings are shown only during a study block, never in breaks.
+// Study warnings are shown only during a study block. Warnings sent with "anytime" (sofa/phone rules) are
+// shown as a banner over the study screen or the corner counter, otherwise as a short full-screen card.
 function nudge(body) {
-  if (pomoPhase() !== "work") { return false; }
+  var phase = pomoPhase();
+  var anytime = body.anytime === true || body.anytime === "true";
+  if (phase !== "work" && !anytime) { return false; }
   var kind = NUDGE_TEXT[body.kind] ? body.kind : "absent";
+  var text = String(body.text || NUDGE_TEXT[kind]).slice(0, 120);
   nudgeSeq += 1;
-  state.nudge = { id: nudgeSeq, kind: kind, text: String(body.text || NUDGE_TEXT[kind]).slice(0, 120),
-    until: now() + NUDGE_SECONDS * 1000 };
-  launchUi(); // bring the study screen back if it was closed
+  state.nudge = { id: nudgeSeq, kind: kind, text: text, until: now() + NUDGE_SECONDS * 1000 };
+  var overlay = (state.pomo && !state.pomo.done) || (state.card && state.card.kind === "corner");
+  if (overlay) {
+    launchUi(); // bring the screen back if it was closed
+  } else if (!state.card || state.card.kind !== "final") {
+    state.label = "Uyarı";
+    state.message = text;
+    showCard("message", NUDGE_SECONDS);
+  }
   return true;
 }
 
@@ -215,6 +228,8 @@ function pause(on) {
 function start(body) {
   var minutes = Math.max(0, Math.min(240, Number(body.minutes) || 0));
   reset();
+  state.label = String(body.label || "").slice(0, 40);
+  state.finalText = String(body.finalText || "").slice(0, 120);
   if (body.mode === "pomodoro") { return startPomodoro(body); }
   state.message = String(body.message || "").slice(0, 200);
   state.mode = body.mode === "card" ? "card" : "corner";
@@ -266,6 +281,9 @@ function snapshot() {
     left: state.end ? Math.max(0, state.end - now()) : 0,
     finished: state.finalShown,
     phase: pomoPhase(),
+    label: state.label,
+    finalText: state.finalText,
+    game: state.game,
     nudge: state.nudge && state.nudge.until > now() ? state.nudge : null,
     pomo: state.pomo ? {
       segments: state.pomo.segments,
@@ -318,7 +336,7 @@ function handle(req, res) {
     return send(res, 200, "text/html; charset=utf-8", PAGE);
   }
   if (req.method === "GET" && path === "/api/state") { return json(res, 200, snapshot()); }
-  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge"];
+  var actions = ["/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -327,6 +345,9 @@ function handle(req, res) {
       else if (path === "/api/extend") { extend(body.minutes); }
       else if (path === "/api/pause") { pause(true); }
       else if (path === "/api/resume") { pause(false); }
+      else if (path === "/api/game-status") {
+        state.game = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
+      }
       else if (path === "/api/nudge") { return json(res, 200, { shown: nudge(body), phase: pomoPhase() }); }
       else { dismiss(Number(body.id) || 0); }
       json(res, 200, snapshot());

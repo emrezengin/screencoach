@@ -131,6 +131,7 @@ function show(s) {
   } else if (s.finished) { lines.push("Süre doldu. TV'de \"İyi geceler\" ekranı açık. Kapatmak için İptal, devam için +5 dk."); }
   else if (s.end) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı."); }
   else { lines.push("Aktif sayaç yok."); }
+  if (s.game && s.game.limit) { lines.push("Bugünkü oyun süresi: " + Math.round(s.game.used) + " / " + s.game.limit + " dk"); }
   $("st").innerHTML = lines.join("<br>");
 }
 function poll() { fetch("/api/state").then(function (r) { return r.json(); }).then(show).catch(function () {}); }

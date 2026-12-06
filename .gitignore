@@ -24,3 +24,6 @@ vision/.env
 vision/*.jpg
 vision/snapshots/
 vision/go2rtc.log
+vision/state.json
+weights/
+vision/weights/

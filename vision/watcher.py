@@ -1,34 +1,36 @@
-"""Uyku Vakti study watcher.
+"""Uyku Vakti camera watcher.
 
-Runs on the Mac next to go2rtc. During a Pomodoro *work* block on the TV it grabs one camera frame every few
-seconds, looks for the children at the desk with a YOLO pose model and for phones with a YOLO detection model,
-and sends a warning to the TV (POST /api/nudge) when:
+Runs on the Mac next to go2rtc, reads one camera frame every few seconds and applies these rules:
 
-  absent  fewer children than expected at the desk for ABSENT_SECONDS
-  phone   a phone next to a child in most recent frames
-  sleep   a child's head stays down (nose at or below shoulder level) for SLEEP_SECONDS
+  sofa phone   a child holds a phone for PHONE_MINUTES (short gaps allowed) -> warning on the TV, any time
+  controller   a game controller is seen in hand -> starts the daily game countdown in the TV's game mode
+               (GAME_LIMIT_MINUTES per day in total; when it is used up, a "game time is over" screen appears)
+  desk rules   during a Pomodoro work block: too few children in the desk zone (ABSENT_ENABLED) or a head
+               resting on the desk (SLEEP_ENABLED); both are off when the camera watches the living room
 
-Frames are processed in memory only. Nothing is stored unless --debug is given, which saves annotated frames
-to vision/snapshots/ (git-ignored) for checking the camera angle. Outside work blocks the camera is not read.
-
-Settings come from vision/.env (see .env.example) or the environment.
+Frames are processed in memory only and nothing leaves this Mac: the TV only receives short commands. With
+--debug, annotated frames are saved to vision/snapshots/ (git-ignored) to check the camera angle.
+Settings come from vision/.env (see .env.example). The daily game time is kept in vision/state.json.
 """
 
 import argparse
 import io
+import json
+import math
 import os
 import sys
 import time
 from collections import deque
+from datetime import date
 from pathlib import Path
 
 import requests
 from PIL import Image
-from ultralytics import YOLO
+from ultralytics import YOLO, YOLOWorld
 
 HERE = Path(__file__).resolve().parent
-PERSON, PHONE = 0, 67  # COCO class ids
-NOSE, L_SHOULDER, R_SHOULDER = 0, 5, 6
+PHONE = 67  # COCO class id
+NOSE, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST = 0, 5, 6, 9, 10
 
 
 def load_env(path):
@@ -41,98 +43,214 @@ def load_env(path):
 
 
 load_env(HERE / ".env")
-TV_URL = os.environ.get("TV_URL", "http://TV_IP:8899").rstrip("/")
-FRAME_URL = os.environ.get("FRAME_URL", "http://127.0.0.1:1984/api/frame.jpeg?src=calisma")
-EXPECTED = int(os.environ.get("EXPECTED_CHILDREN", "1"))
-# Desk zone as fractions of the frame: x1,y1,x2,y2. A child counts when the centre of their box is inside.
-DESK = tuple(float(v) for v in os.environ.get("DESK_ZONE", "0,0,1,1").split(","))
-INTERVAL = float(os.environ.get("INTERVAL_SECONDS", "4"))
-ABSENT_SECONDS = float(os.environ.get("ABSENT_SECONDS", "90"))
-SLEEP_SECONDS = float(os.environ.get("SLEEP_SECONDS", "180"))
-COOLDOWN_SECONDS = float(os.environ.get("COOLDOWN_SECONDS", "180"))
-PHONE_CONF = float(os.environ.get("PHONE_CONFIDENCE", "0.35"))
-PERSON_CONF = float(os.environ.get("PERSON_CONFIDENCE", "0.45"))
+env = os.environ.get
+TV_URL = env("TV_URL", "http://TV_IP:8899").rstrip("/")
+FRAME_URL = env("FRAME_URL", "http://127.0.0.1:1984/api/frame.jpeg?src=calisma")
+INTERVAL = float(env("INTERVAL_SECONDS", "5"))
+PERSON_CONF = float(env("PERSON_CONFIDENCE", "0.45"))
+PHONE_CONF = float(env("PHONE_CONFIDENCE", "0.35"))
+CONTROLLER_CONF = float(env("CONTROLLER_CONFIDENCE", "0.25"))
+# Sofa phone rule
+PHONE_MINUTES = float(env("PHONE_MINUTES", "15"))
+PHONE_GAP_SECONDS = float(env("PHONE_GAP_SECONDS", "120"))  # phone out of sight this long ends the streak
+PHONE_COOLDOWN_SECONDS = float(env("PHONE_COOLDOWN_SECONDS", "600"))
+# Game controller rule
+GAME_LIMIT_MINUTES = float(env("GAME_LIMIT_MINUTES", "60"))
+CONTROLLER_HITS = int(env("CONTROLLER_HITS", "3"))  # frames out of the last 5
+GAMEOVER_COOLDOWN_SECONDS = float(env("GAMEOVER_COOLDOWN_SECONDS", "1800"))
+GAME_MESSAGE = "Oyun süresi"
+# Desk rules (study)
+ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
+SLEEP_ENABLED = env("SLEEP_ENABLED", "0") == "1"
+EXPECTED = int(env("EXPECTED_CHILDREN", "1"))
+DESK = tuple(float(v) for v in env("DESK_ZONE", "0,0,1,1").split(","))
+ABSENT_SECONDS = float(env("ABSENT_SECONDS", "90"))
+SLEEP_SECONDS = float(env("SLEEP_SECONDS", "180"))
+COOLDOWN_SECONDS = float(env("COOLDOWN_SECONDS", "180"))
 
 
-def in_desk(box, w, h):
+def center_in(box, zone, w, h):
     cx, cy = (box[0] + box[2]) / 2 / w, (box[1] + box[3]) / 2 / h
-    return DESK[0] <= cx <= DESK[2] and DESK[1] <= cy <= DESK[3]
+    return zone[0] <= cx <= zone[2] and zone[1] <= cy <= zone[3]
 
 
-def near(a, b, pad):
-    return not (a[2] < b[0] - pad or a[0] > b[2] + pad or a[3] < b[1] - pad or a[1] > b[3] + pad)
+def held(obj, people, w):
+    """An object counts as held when it is near a visible wrist, or inside a person box if no wrists are seen."""
+    ox, oy = (obj[0] + obj[2]) / 2, (obj[1] + obj[3]) / 2
+    reach = 0.08 * w
+    for box, kp in people:
+        wrists = [kp[i] for i in (L_WRIST, R_WRIST)] if kp else []
+        wrists = [p for p in wrists if p[2] > 0.3]
+        if wrists:
+            if any(math.hypot(ox - p[0], oy - p[1]) < reach for p in wrists):
+                return True
+        elif box[0] <= ox <= box[2] and box[1] <= oy <= box[3]:
+            return True
+    return False
 
 
 def head_down(kp):
-    """kp: 17x3 array (x, y, conf). True when the nose is at or below the shoulder line."""
     shoulders = [kp[i] for i in (L_SHOULDER, R_SHOULDER) if kp[i][2] > 0.4]
     if not shoulders:
         return False
     shoulder_y = sum(s[1] for s in shoulders) / len(shoulders)
     nose = kp[NOSE]
-    if nose[2] < 0.3:
-        return True  # face hidden (resting on the arms) while the shoulders are visible
-    return nose[1] >= shoulder_y - 5
+    return nose[2] < 0.3 or nose[1] >= shoulder_y - 5
+
+
+class Day:
+    """Daily game minutes, kept on disk so a TV or Mac restart does not reset them."""
+
+    def __init__(self, path):
+        self.path = path
+        self.today, self.used = str(date.today()), 0.0
+        try:
+            data = json.loads(path.read_text())
+            if data.get("date") == self.today:
+                self.used = float(data.get("used_minutes", 0))
+        except (OSError, ValueError):
+            pass
+
+    def roll(self):
+        if str(date.today()) != self.today:
+            self.today, self.used = str(date.today()), 0.0
+            self.save()
+
+    def add(self, minutes):
+        self.used = min(GAME_LIMIT_MINUTES, self.used + minutes)
+        self.save()
+
+    def remaining(self):
+        return max(0.0, GAME_LIMIT_MINUTES - self.used)
+
+    def save(self):
+        self.path.write_text(json.dumps({"date": self.today, "used_minutes": round(self.used, 2)}))
 
 
 class Watcher:
     def __init__(self, debug=False):
         self.pose = YOLO(str(HERE / "yolo11n-pose.pt"))
         self.det = YOLO(str(HERE / "yolo11n.pt"))
+        self.world = YOLOWorld(str(HERE / "yolov8s-worldv2.pt"))
+        self.world.set_classes(["game controller", "gamepad"])
         self.debug = debug
-        self.absent_since = None
-        self.down_since = None
-        self.phone_hits = deque(maxlen=3)
+        self.day = Day(HERE / "state.json")
+        self.phone_since = self.phone_last = None
+        self.controller = deque(maxlen=5)
+        self.absent_since = self.down_since = None
         self.last_sent = {}
+        self.last_tick = None
+        self.reported = None
 
+    # ---- perception ----
     def analyse(self, image):
         w, h = image.size
         pose = self.pose(image, conf=PERSON_CONF, verbose=False)[0]
-        det = self.det(image, conf=PHONE_CONF, classes=[PHONE], verbose=False)[0]
         people = []
         if pose.boxes is not None and len(pose.boxes):
-            boxes = pose.boxes.xyxy.tolist()
-            kps = pose.keypoints.data.tolist() if pose.keypoints is not None else [None] * len(boxes)
-            for box, kp in zip(boxes, kps):
-                if in_desk(box, w, h):
-                    people.append((box, kp))
-        phones = det.boxes.xyxy.tolist() if det.boxes is not None else []
-        phone_near = any(near(p, person[0], 0.05 * w) for p in phones for person in people)
-        down = any(kp is not None and head_down(kp) for _, kp in people)
-        if self.debug:
-            self.save_debug(pose, det)
-        return len(people), phone_near, down
+            kps = pose.keypoints.data.tolist() if pose.keypoints is not None else [None] * len(pose.boxes)
+            people = list(zip(pose.boxes.xyxy.tolist(), kps))
+        found = {"people": len(people), "phone": False, "controller": False, "desk": 0, "down": False}
+        if people:
+            det = self.det(image, conf=PHONE_CONF, classes=[PHONE], verbose=False)[0]
+            world = self.world(image, conf=CONTROLLER_CONF, verbose=False)[0]
+            phones = det.boxes.xyxy.tolist() if det.boxes is not None else []
+            pads = world.boxes.xyxy.tolist() if world.boxes is not None else []
+            found["phone"] = any(held(p, people, w) for p in phones)
+            found["controller"] = any(held(p, people, w) for p in pads)
+            if self.debug:
+                self.save_debug(pose, det, world)
+        desk_people = [(b, k) for b, k in people if center_in(b, DESK, w, h)]
+        found["desk"] = len(desk_people)
+        found["down"] = any(k is not None and head_down(k) for _, k in desk_people)
+        return found
 
-    def save_debug(self, pose, det):
+    def save_debug(self, *results):
         out = HERE / "snapshots"
         out.mkdir(exist_ok=True)
         stamp = time.strftime("%H%M%S")
-        Image.fromarray(pose.plot()[..., ::-1]).save(out / f"{stamp}-pose.jpg")
-        Image.fromarray(det.plot()[..., ::-1]).save(out / f"{stamp}-phone.jpg")
+        for name, result in zip(("pose", "phone", "controller"), results):
+            Image.fromarray(result.plot()[..., ::-1]).save(out / f"{stamp}-{name}.jpg")
 
-    def decide(self, count, phone, down, now):
-        alerts = []
-        self.absent_since = (self.absent_since or now) if count < EXPECTED else None
-        if self.absent_since and now - self.absent_since >= ABSENT_SECONDS:
-            alerts.append("absent")
-        self.phone_hits.append(phone)
-        if sum(self.phone_hits) >= 2:
-            alerts.append("phone")
-        self.down_since = (self.down_since or now) if down else None
-        if self.down_since and now - self.down_since >= SLEEP_SECONDS:
-            alerts.append("sleep")
-        return [a for a in alerts if now - self.last_sent.get(a, 0) >= COOLDOWN_SECONDS]
+    # ---- TV ----
+    def post(self, path, body):
+        try:
+            return requests.post(TV_URL + path, json=body, timeout=5).json()
+        except (requests.RequestException, ValueError) as e:
+            print("TV error:", e, flush=True)
+            return {}
 
-    def reset(self):
-        self.absent_since = self.down_since = None
-        self.phone_hits.clear()
+    def warn(self, kind, text, now, cooldown, anytime=True):
+        if now - self.last_sent.get(kind, 0) < cooldown:
+            return
+        r = self.post("/api/nudge", {"kind": kind, "text": text, "anytime": anytime})
+        if r.get("shown"):
+            self.last_sent[kind] = now
+            print(time.strftime("%H:%M:%S"), "warning:", kind, flush=True)
+
+    # ---- rules ----
+    def step(self, f, tv, now):
+        dt = 0 if self.last_tick is None else min(now - self.last_tick, 60)
+        self.last_tick = now
+        self.day.roll()
+
+        # Game time: count minutes while our game countdown runs on the TV.
+        game_running = bool(tv.get("end")) and tv.get("message") == GAME_MESSAGE and not tv.get("finished")
+        if game_running:
+            self.day.add(dt / 60)
+        if tv.get("finished") and tv.get("message") == GAME_MESSAGE and self.day.remaining() > 0:
+            self.day.add(self.day.remaining())  # the TV says time is up
+        status = (round(self.day.used), GAME_LIMIT_MINUTES)
+        if status != self.reported:
+            self.reported = status
+            self.post("/api/game-status", {"used": status[0], "limit": status[1]})
+
+        # Controller in hand: start the game countdown, or show that today's game time is over.
+        self.controller.append(f["controller"])
+        idle_tv = not tv.get("end") and not tv.get("pomo") and not tv.get("finished")
+        if sum(self.controller) >= CONTROLLER_HITS and idle_tv:
+            left = self.day.remaining()
+            if left >= 1:
+                self.post("/api/start", {"mode": "corner", "source": "hdmi", "minutes": math.ceil(left),
+                                         "message": GAME_MESSAGE,
+                                         "finalText": "Oyun süresi bitti! Kolu bırakma zamanı."})
+                print(time.strftime("%H:%M:%S"), f"game countdown started: {math.ceil(left)} min", flush=True)
+                self.controller.clear()
+            elif now - self.last_sent.get("gameover", 0) >= GAMEOVER_COOLDOWN_SECONDS:
+                self.post("/api/start", {"mode": "card", "minutes": 0, "stay": True, "label": "Oyun",
+                                         "message": "Bugünlük oyun süresi bitti. Yarın görüşürüz!"})
+                self.last_sent["gameover"] = now
+                print(time.strftime("%H:%M:%S"), "game time over for today", flush=True)
+
+        # Phone in hand for PHONE_MINUTES (gaps up to PHONE_GAP_SECONDS are ignored).
+        if f["phone"]:
+            self.phone_since = self.phone_since or now
+            self.phone_last = now
+        elif self.phone_last and now - self.phone_last > PHONE_GAP_SECONDS:
+            self.phone_since = self.phone_last = None
+        if self.phone_since and now - self.phone_since >= PHONE_MINUTES * 60:
+            self.warn("phone", f"{int(PHONE_MINUTES)} dakikadır telefondasın. Hadi biraz ara ver!", now,
+                      PHONE_COOLDOWN_SECONDS)
+
+        # Desk rules during a study block.
+        if tv.get("phase") == "work":
+            if ABSENT_ENABLED:
+                self.absent_since = (self.absent_since or now) if f["desk"] < EXPECTED else None
+                if self.absent_since and now - self.absent_since >= ABSENT_SECONDS:
+                    self.warn("absent", "", now, COOLDOWN_SECONDS, anytime=False)
+            if SLEEP_ENABLED:
+                self.down_since = (self.down_since or now) if f["down"] else None
+                if self.down_since and now - self.down_since >= SLEEP_SECONDS:
+                    self.warn("sleep", "", now, COOLDOWN_SECONDS, anytime=False)
+        else:
+            self.absent_since = self.down_since = None
 
 
-def tv_phase():
+def tv_state():
     try:
-        return requests.get(TV_URL + "/api/state", timeout=5).json().get("phase", "")
+        return requests.get(TV_URL + "/api/state", timeout=5).json()
     except (requests.RequestException, ValueError):
-        return ""
+        return None
 
 
 def grab():
@@ -144,31 +262,23 @@ def grab():
 def run(args):
     w = Watcher(debug=args.debug)
     if args.image:
-        print("children, phone, head down:", w.analyse(Image.open(args.image).convert("RGB")))
+        print(w.analyse(Image.open(args.image).convert("RGB")))
         return
-    print(f"watching: TV {TV_URL}, {EXPECTED} child(ren), desk zone {DESK}", flush=True)
+    print(f"watching: TV {TV_URL}, phone {PHONE_MINUTES:g} min, game {GAME_LIMIT_MINUTES:g} min/day", flush=True)
     while True:
-        if tv_phase() != "work":
-            w.reset()
-            time.sleep(10)  # not a study block: the camera is not read
+        tv = tv_state()
+        if tv is None:
+            time.sleep(30)  # TV off or unreachable: the camera is not read
             continue
         try:
-            count, phone, down = w.analyse(grab())
+            found = w.analyse(grab())
         except (requests.RequestException, OSError) as e:
             print("frame error:", e, flush=True)
             time.sleep(INTERVAL)
             continue
-        now = time.time()
-        for kind in w.decide(count, phone, down, now):
-            try:
-                r = requests.post(TV_URL + "/api/nudge", json={"kind": kind}, timeout=5).json()
-                if r.get("shown"):
-                    w.last_sent[kind] = now
-                print(time.strftime("%H:%M:%S"), "warning:", kind, r, flush=True)
-            except (requests.RequestException, ValueError) as e:
-                print("TV error:", e, flush=True)
+        w.step(found, tv, time.time())
         if args.verbose:
-            print(time.strftime("%H:%M:%S"), f"children={count} phone={phone} head_down={down}", flush=True)
+            print(time.strftime("%H:%M:%S"), found, f"game {w.day.used:.1f}/{GAME_LIMIT_MINUTES:g}", flush=True)
         time.sleep(INTERVAL)
 
 
