@@ -50,8 +50,14 @@ PLIST
 
 launchctl bootout "gui/$(id -u)/com.screencoach.watcher" 2>/dev/null || true
 # bootstrap right after bootout fails with "Bad request" while the old job is still going away; retry.
+started=0
+err=""
 for i in 1 2 3 4 5; do
   sleep 2
-  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null && break
+  if err="$(launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>&1)"; then started=1; break; fi
 done
+if [ "$started" != 1 ]; then
+  echo "error: the watcher was copied to $RT but did not start (launchctl bootstrap: $err)" >&2
+  exit 1
+fi
 echo "installed: $RT (log: $RT/watcher.log)"

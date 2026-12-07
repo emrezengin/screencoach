@@ -23,7 +23,6 @@ Settings come from vision/.env (see .env.example). The daily game time is kept i
 import argparse
 import base64
 import io
-import json
 import math
 import os
 import subprocess
@@ -39,7 +38,8 @@ import requests
 from PIL import Image, ImageFilter
 from ultralytics import YOLO, YOLOWorld
 
-from rules import Day, biggest, center_in, head_down, held, too_close
+from rules import (Day, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, pin_problem,
+                   read_json, too_close, write_json)
 
 HERE = Path(__file__).resolve().parent
 PHONE = 67  # COCO class id
@@ -120,7 +120,6 @@ class Watcher:
         self.absent_since = self.down_since = None
         self.last_sent = {}
         self.last_tick = None
-        self.reported = None
         self.last_image = None
         self.announced_end = False
         self.next_announce = None
@@ -160,11 +159,11 @@ class Watcher:
 
     # ---- TV ----
     def post(self, path, body):
-        try:
-            return requests.post(TV_URL + path, json=body, headers=TV_HEADERS, timeout=5).json()
-        except (requests.RequestException, ValueError) as e:
-            print("TV error:", e, flush=True)
-            return {}
+        """The TV's answer, or {} when the TV did not answer or refused the PIN (both are logged)."""
+        r = tv_request("POST", path, body)
+        if r is None:
+            print(time.strftime("%H:%M:%S"), "TV did not answer:", path, flush=True)
+        return r if r and r is not REFUSED else {}
 
     def show_photo(self, caption):
         """Sends a downscaled copy of the current frame to the TV (local network only, not stored)."""
@@ -207,6 +206,14 @@ class Watcher:
             self.show_photo(f"Oyunun bitmesine {due} dk!")
             print(time.strftime("%H:%M:%S"), f"announced: {due} min left", flush=True)
 
+    def report_game(self, tv):
+        """Shows today's game time on the phone page. Runs every round, also when the camera gives no frames,
+        and sends again whenever the TV shows something else (for example after its service restarted)."""
+        self.day.roll()
+        used = round(self.day.used)
+        if game_status_stale(tv.get("game"), used, GAME_LIMIT_MINUTES):
+            self.post("/api/game-status", {"used": used, "limit": GAME_LIMIT_MINUTES})
+
     # ---- rules ----
     def step(self, f, tv, now):
         dt = 0 if self.last_tick is None else min(now - self.last_tick, 60)
@@ -227,10 +234,6 @@ class Watcher:
             self.announce_game_time(tv)
         else:
             self.next_announce = None
-        status = (round(self.day.used), GAME_LIMIT_MINUTES)
-        if status != self.reported:
-            self.reported = status
-            self.post("/api/game-status", {"used": status[0], "limit": status[1]})
 
         # Controller in hand: start the game countdown, or show that today's game time is over.
         self.controller.append(f["controller"])
@@ -238,19 +241,24 @@ class Watcher:
         if sum(self.controller) >= CONTROLLER_HITS and idle_tv:
             left = self.day.remaining()
             if left >= 1:
-                self.post("/api/start", {"mode": "corner", "source": "hdmi", "minutes": math.ceil(left),
-                                         "message": GAME_MESSAGE,
-                                         "finalText": "Oyun süresi bitti! Kolu bırakma zamanı."})
-                speak("gameStart")
-                self.show_photo("Oyun başladı!")
-                print(time.strftime("%H:%M:%S"), f"game countdown started: {math.ceil(left)} min", flush=True)
-                self.controller.clear()
+                r = self.post("/api/start", {"mode": "corner", "source": "hdmi", "minutes": math.ceil(left),
+                                             "message": GAME_MESSAGE,
+                                             "finalText": "Oyun süresi bitti! Kolu bırakma zamanı."})
+                if r.get("end"):  # only announce what the TV really started
+                    speak("gameStart")
+                    self.show_photo("Oyun başladı!")
+                    print(time.strftime("%H:%M:%S"), f"game countdown started: {math.ceil(left)} min", flush=True)
+                else:
+                    print(time.strftime("%H:%M:%S"), "game countdown NOT started: the TV did not accept it",
+                          flush=True)
+                self.controller.clear()  # try again after the next CONTROLLER_HITS frames
             elif now - self.last_sent.get("gameover", 0) >= GAMEOVER_COOLDOWN_SECONDS:
-                self.post("/api/start", {"mode": "card", "minutes": 0, "stay": True, "label": "Oyun",
-                                         "message": "Bugünlük oyun süresi bitti. Yarın görüşürüz!"})
-                self.last_sent["gameover"] = now
-                speak("gameOver")
-                print(time.strftime("%H:%M:%S"), "game time over for today", flush=True)
+                r = self.post("/api/start", {"mode": "card", "minutes": 0, "stay": True, "label": "Oyun",
+                                             "message": "Bugünlük oyun süresi bitti. Yarın görüşürüz!"})
+                if r:
+                    self.last_sent["gameover"] = now
+                    speak("gameOver")
+                    print(time.strftime("%H:%M:%S"), "game time over for today", flush=True)
 
         # Phone in hand for PHONE_MINUTES (gaps up to PHONE_GAP_SECONDS are ignored).
         if f["phone"]:
@@ -389,11 +397,34 @@ class Aim:
         return False
 
 
-def tv_state():
+REFUSED = {"error": "pin"}  # answer of tv_request() when the TV refused our PIN (compare with `is`)
+PIN_NOTICE = Notice()
+
+
+def tv_request(method, path, body=None):
+    """One request to the ScreenCoach service on the TV.
+
+    Returns its JSON answer, None when the TV does not answer (normal while it is off), or REFUSED when it refused
+    the PIN. A refused PIN is logged once when it starts and once when it is fixed, not every few seconds.
+    """
     try:
-        return requests.get(TV_URL + "/api/state", headers=TV_HEADERS, timeout=5).json()
-    except (requests.RequestException, ValueError):
+        r = requests.request(method, TV_URL + path, json=body, headers=TV_HEADERS, timeout=5)
+    except requests.RequestException:
         return None
+    problem = pin_problem(r.status_code)
+    line = PIN_NOTICE.update(problem)
+    if line:
+        print(time.strftime("%H:%M:%S"), line, flush=True)
+    if problem:
+        return REFUSED
+    try:
+        return r.json() if r.ok else None
+    except ValueError:
+        return None
+
+
+def tv_state():
+    return tv_request("GET", "/api/state")
 
 
 class Near:
@@ -406,14 +437,10 @@ class Near:
 
     def __init__(self, path):
         self.path = path
-        self.ref = None
+        self.ref = read_json(path)
         self.cal_id = None
         self.hits = self.misses = 0
         self.active = False
-        try:
-            self.ref = json.loads(path.read_text())
-        except (OSError, ValueError):
-            pass
 
     def close(self, big):
         return too_close(self.ref, big, NEAR_RATIO, NEAR_SPOT)
@@ -425,7 +452,7 @@ class Near:
             big = found.get("big")
             if big:
                 self.ref = {"x": round(big[0], 3), "y": round(big[1], 3), "h": round(big[2], 3)}
-                self.path.write_text(json.dumps(self.ref))
+                write_json(self.path, self.ref)
                 post("/api/near-calibrated", {"ok": True, "text": "Yakınlık ayarı kaydedildi ✓"})
                 print(time.strftime("%H:%M:%S"), "near calibrated:", self.ref, flush=True)
             else:
@@ -449,30 +476,27 @@ class Near:
 
 
 class PowerOff:
-    """Turns the TV off once per finished countdown when the phone asked for it (see tv_power.py)."""
+    """Turns the TV off once per finished countdown when the phone asked for it (see tv_power.py).
 
-    def __init__(self):
-        self.done_at = None  # finishedAt of the countdown already handled
+    The handled countdown is kept in power.json (PowerOffPlan), so a watcher restart does not turn the TV off again.
+    """
+
+    def __init__(self, path):
+        self.plan = PowerOffPlan(path, POWER_OFF_DELAY)
         self.host = TV_URL.split("//")[-1].split(":")[0].split("/")[0]
 
-    def check(self, tv):
-        if not (tv.get("finished") and tv.get("powerOff") and tv.get("finishedAt")):
+    def check(self, tv, now):
+        if not self.plan.due(tv, now):
             return
-        if tv["finishedAt"] == self.done_at:
-            return
-        if tv.get("serverNow", 0) - tv["finishedAt"] < POWER_OFF_DELAY * 1000:
-            return
-        last_round = tv.get("lastRound") or {}
-        if last_round.get("status") == "asked" and tv.get("serverNow", 0) - last_round.get("at", 0) < 120000:
-            return  # wait for the parent's answer to "finish this match"
-        self.done_at = tv["finishedAt"]
         try:
             import tv_power
             ok = tv_power.turn_off(self.host)
         except Exception as e:  # missing token or library: keep watching
             ok = False
             print("TV power-off error:", e, flush=True)
-        print(time.strftime("%H:%M:%S"), "TV power-off:", "done" if ok else "not done", flush=True)
+        tries = self.plan.record(tv, ok, now)
+        result = "done" if ok else f"not done (attempt {tries} of {PowerOffPlan.TRIES})"
+        print(time.strftime("%H:%M:%S"), "TV power-off:", result, flush=True)
 
 
 UI_APP = "ScrnCoach1.Screen"
@@ -505,7 +529,7 @@ class Revive:
         for _ in range(15):
             time.sleep(2)
             if tv_state() is not None:
-                requests.post(TV_URL + "/api/hide-ui", json={}, headers=TV_HEADERS, timeout=5)
+                tv_request("POST", "/api/hide-ui", {})  # never raises; a failure only leaves the screen open
                 print(time.strftime("%H:%M:%S"), "ScreenCoach service restarted", flush=True)
                 self.misses = 0
                 return
@@ -528,9 +552,10 @@ def grab(tries=3):
 def run(args):
     w = Watcher(debug=args.debug)
     aim = Aim()
-    power = PowerOff()
+    power = PowerOff(HERE / "power.json")
     near = Near(HERE / "near.json")
     revive = Revive()
+    camera = Notice()
     if aim.device:
         aim.recenter(time.time(), "start")  # begin from the centre so the reference is the normal view
     if args.image:
@@ -539,20 +564,30 @@ def run(args):
     print(f"watching: TV {TV_URL}, phone {PHONE_MINUTES:g} min, game {GAME_LIMIT_MINUTES:g} min/day", flush=True)
     while True:
         tv = tv_state()
+        if tv is REFUSED:
+            time.sleep(60)  # wrong PIN (logged once): the service runs, so do not restart it or read the camera
+            continue
         if tv is None:
             revive.check(time.time())  # TV on but ScreenCoach not answering: start it
             time.sleep(15)  # TV off or unreachable: the camera is not read
             continue
         revive.misses = 0
-        power.check(tv)
+        power.check(tv, time.time())
+        w.report_game(tv)
         try:
             frame = grab()
+            camera_line = camera.update(None)
+            if camera_line:
+                print(time.strftime("%H:%M:%S"), camera_line, flush=True)
             if aim.check(frame, time.time()):
                 time.sleep(INTERVAL)  # the camera is turning back; skip this frame
                 continue
             found = w.analyse(frame)
         except (requests.RequestException, OSError) as e:
-            print("frame error:", e, flush=True)
+            # Logged when frames stop and when they come back, not every few seconds.
+            camera_line = camera.update(f"no camera frames ({type(e).__name__}): rules are paused")
+            if camera_line:
+                print(time.strftime("%H:%M:%S"), camera_line, "|", e, flush=True)
             time.sleep(INTERVAL)
             continue
         w.step(found, tv, time.time())

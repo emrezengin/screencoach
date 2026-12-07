@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vision"))
@@ -66,6 +67,125 @@ class DayTest(unittest.TestCase):
     def test_unreadable_file_starts_at_zero(self):
         self.path.write_text("{bozuk")
         self.assertEqual(self.day().used, 0)
+
+
+class FileTest(unittest.TestCase):
+    """state.json / near.json / power.json are never left half-written."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "state.json"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_write_leaves_no_temp_file(self):
+        rules.write_json(self.path, {"a": 1})
+        self.assertEqual(rules.read_json(self.path), {"a": 1})
+        self.assertEqual([p.name for p in Path(self.dir.name).iterdir()], ["state.json"])
+
+    def test_a_crash_while_writing_keeps_the_old_file(self):
+        rules.write_json(self.path, {"used_minutes": 45})
+        with mock.patch("rules.os.replace", side_effect=OSError("power cut")):
+            with self.assertRaises(OSError):
+                rules.write_json(self.path, {"used_minutes": 0})
+        self.assertEqual(rules.read_json(self.path), {"used_minutes": 45})
+
+    def test_missing_or_broken_file_reads_as_none(self):
+        self.assertIsNone(rules.read_json(self.path))
+        self.path.write_text("{bozuk")
+        with mock.patch("builtins.print") as said:
+            self.assertIsNone(rules.read_json(self.path))
+        self.assertIn("unreadable", said.call_args[0][0], "a broken file is reported, not silently reset")
+        self.path.write_text("[1, 2]")
+        self.assertIsNone(rules.read_json(self.path))
+
+
+class PinTest(unittest.TestCase):
+    def test_refused_pin_is_named(self):
+        self.assertIn("401", rules.pin_problem(401))
+        self.assertIn("429", rules.pin_problem(429))
+        self.assertIsNone(rules.pin_problem(200))
+        self.assertIsNone(rules.pin_problem(404))
+
+    def test_a_repeating_problem_is_logged_once_and_once_when_gone(self):
+        n = rules.Notice()
+        self.assertIsNone(n.update(None))
+        self.assertEqual(n.update("pin"), "pin")
+        self.assertIsNone(n.update("pin"))
+        self.assertIsNone(n.update("pin"))
+        self.assertEqual(n.update(None), "resolved: pin")
+        self.assertIsNone(n.update(None))
+
+
+class GameStatusTest(unittest.TestCase):
+    def test_resent_when_the_tv_forgot_or_differs(self):
+        self.assertTrue(rules.game_status_stale(None, 20, 60), "TV service restarted")
+        self.assertTrue(rules.game_status_stale({"used": 19, "limit": 60}, 20, 60))
+        self.assertFalse(rules.game_status_stale({"used": 20, "limit": 60}, 20, 60.0))
+
+
+class PowerOffPlanTest(unittest.TestCase):
+    """The watcher turns the TV off after a finished countdown, once, even across restarts."""
+
+    FINISHED = 1_000_000
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "power.json"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def plan(self):
+        return rules.PowerOffPlan(self.path, 60)  # a new plan = a restarted watcher
+
+    def tv(self, after_s=61, **extra):
+        state = {"finished": True, "powerOff": True, "finishedAt": self.FINISHED,
+                 "serverNow": self.FINISHED + after_s * 1000}
+        state.update(extra)
+        return state
+
+    def test_only_for_a_finished_countdown_with_power_off_ticked(self):
+        p = self.plan()
+        self.assertFalse(p.due(self.tv(finished=False), 0))
+        self.assertFalse(p.due(self.tv(powerOff=False), 0))
+        self.assertFalse(p.due({}, 0))
+
+    def test_waits_for_the_delay(self):
+        p = self.plan()
+        self.assertFalse(p.due(self.tv(after_s=59), 0))
+        self.assertTrue(p.due(self.tv(after_s=61), 0))
+
+    def test_waits_for_the_answer_to_finish_this_match(self):
+        p = self.plan()
+        asked = {"status": "asked", "at": self.FINISHED + 50_000}
+        self.assertFalse(p.due(self.tv(after_s=61, lastRound=asked), 0))
+        self.assertTrue(p.due(self.tv(after_s=171, lastRound=asked), 0))
+
+    def test_a_restart_does_not_turn_the_tv_off_again(self):
+        p = self.plan()
+        self.assertTrue(p.due(self.tv(), 100))
+        p.record(self.tv(), True, 100)
+        self.assertFalse(p.due(self.tv(after_s=600), 700))
+        self.assertFalse(self.plan().due(self.tv(after_s=3600), 4000), "same countdown after a restart")
+
+    def test_a_failed_attempt_is_retried_every_minute_at_most_three_times(self):
+        p = self.plan()
+        self.assertEqual(p.record(self.tv(), False, 100), 1)
+        self.assertFalse(p.due(self.tv(), 130))
+        self.assertTrue(self.plan().due(self.tv(), 160), "retry also survives a restart")
+        p = self.plan()
+        p.record(self.tv(), False, 160)
+        self.assertEqual(p.record(self.tv(), False, 220), 3)
+        self.assertFalse(self.plan().due(self.tv(), 10_000))
+
+    def test_a_new_countdown_is_handled_again(self):
+        p = self.plan()
+        p.record(self.tv(), True, 100)
+        later = {"finished": True, "powerOff": True, "finishedAt": self.FINISHED + 86_400_000,
+                 "serverNow": self.FINISHED + 86_400_000 + 61_000}
+        self.assertTrue(self.plan().due(later, 90_000))
 
 
 class TooCloseTest(unittest.TestCase):

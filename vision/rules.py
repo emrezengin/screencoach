@@ -5,9 +5,99 @@ Boxes are [x1, y1, x2, y2] in pixels; pose keypoints are 17 [x, y, confidence] r
 """
 import json
 import math
+import os
 from datetime import date
 
 NOSE, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST = 0, 5, 6, 9, 10
+
+
+def write_json(path, data):
+    """Writes the file in one step (temp file + rename), so a crash or power cut never leaves half a file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+
+
+def read_json(path):
+    """The file's JSON object, or None when it is missing or unreadable (an unreadable file is reported)."""
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        print(f"{path.name} unreadable, starting fresh: {e}", flush=True)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def pin_problem(status):
+    """Log text for an HTTP status that means the TV refused our PIN, else None."""
+    if status == 401:
+        return "TV refused the PIN (401): SCREENCOACH_PIN in .env must match app/service/pin.txt (tools/set-pin.sh)"
+    if status == 429:
+        return "TV locked this Mac out after wrong PINs (429); it accepts the right PIN again after 5 minutes"
+    return None
+
+
+class Notice:
+    """Turns a problem that repeats every few seconds into two log lines: when it starts and when it is gone."""
+
+    def __init__(self):
+        self.current = None
+
+    def update(self, problem):
+        """problem: text or None. Returns the line to log, or None when nothing changed."""
+        if problem == self.current:
+            return None
+        before, self.current = self.current, problem
+        return problem if problem else f"resolved: {before}"
+
+
+def game_status_stale(shown, used, limit):
+    """True when the TV shows another daily game time than ours (for example after its service restarted)."""
+    return not shown or shown.get("used") != used or shown.get("limit") != limit
+
+
+class PowerOffPlan:
+    """When to turn the TV off after a finished countdown that had "turn the TV off" ticked.
+
+    The handled countdown is remembered in a file, so restarting the watcher never turns the TV off again for the
+    same countdown (the TV keeps showing the finished screen, and someone may have switched it back on on purpose).
+    A failed attempt is retried every RETRY_SECONDS, at most TRIES times.
+    """
+
+    TRIES = 3
+    RETRY_SECONDS = 60
+    ASK_WAIT_MS = 120000  # wait this long for the parent's answer to "finish this match"
+
+    def __init__(self, path, delay_seconds):
+        self.path = path
+        self.delay_ms = delay_seconds * 1000
+        self.rec = read_json(path) or {}
+
+    def due(self, tv, now):
+        finished_at = tv.get("finishedAt")
+        if not (tv.get("finished") and tv.get("powerOff") and finished_at):
+            return False
+        server_now = tv.get("serverNow", 0)
+        if server_now - finished_at < self.delay_ms:
+            return False
+        last_round = tv.get("lastRound") or {}
+        if last_round.get("status") == "asked" and server_now - last_round.get("at", 0) < self.ASK_WAIT_MS:
+            return False
+        if self.rec.get("finishedAt") != finished_at:
+            return True
+        if self.rec.get("done") or self.rec.get("tries", 0) >= self.TRIES:
+            return False
+        return now - self.rec.get("at", 0) >= self.RETRY_SECONDS
+
+    def record(self, tv, ok, now):
+        """Remembers one attempt; returns how many attempts this countdown has had."""
+        same = self.rec.get("finishedAt") == tv["finishedAt"]
+        tries = (self.rec.get("tries", 0) if same else 0) + 1
+        self.rec = {"finishedAt": tv["finishedAt"], "done": bool(ok), "tries": tries, "at": now}
+        write_json(self.path, self.rec)
+        return tries
 
 
 def center_in(box, zone, w, h):
@@ -63,12 +153,12 @@ class Day:
         self.limit = limit
         self.clock = today
         self.today, self.used = str(today()), 0.0
-        try:
-            data = json.loads(path.read_text())
-            if data.get("date") == self.today:
+        data = read_json(path) or {}
+        if data.get("date") == self.today:
+            try:
                 self.used = float(data.get("used_minutes", 0))
-        except (OSError, ValueError):
-            pass
+            except (TypeError, ValueError):
+                print(f"{path.name}: bad used_minutes, starting from 0", flush=True)
 
     def roll(self):
         if str(self.clock()) != self.today:
@@ -83,4 +173,4 @@ class Day:
         return max(0.0, self.limit - self.used)
 
     def save(self):
-        self.path.write_text(json.dumps({"date": self.today, "used_minutes": round(self.used, 2)}))
+        write_json(self.path, {"date": self.today, "used_minutes": round(self.used, 2)})

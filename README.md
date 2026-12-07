@@ -44,7 +44,9 @@ arka plan var.</sub>
 - **"Bu maçı bitir":** Bitiş ekranında çocuk kumandada **OK**'e basarak günde bir kez 10 dakikalık son tur isteyebilir;
   telefonda **Onayla / Reddet** çıkar.
 - **Süre bitince TV'yi kapat (Mac ile):** Telefonda işaretlenirse kamera izleyicisi bitişten 1 dakika sonra TV'yi
-  yerel ağdan kapatır (son tur isteği bekleniyorsa 2 dakika daha bekler). Bir kez eşleştirme gerekir:
+  yerel ağdan kapatır (son tur isteği bekleniyorsa 2 dakika daha bekler). TV kapanmazsa dakikada bir, en fazla 3 kez
+  yeniden dener. Her bitiş için yalnızca bir kez kapatır: izleyici yeniden başlasa ya da TV yeniden açılsa da aynı
+  bitiş için tekrar kapatmaz (`vision/power.json`, git dışı). Bir kez eşleştirme gerekir:
   `vision/.venv/bin/python vision/tv_power.py pair` → TV'de **İzin ver**. Uzaktan açma desteklenmez.
 - **Ekrana fazla yaklaşınca (kamera ile):** Çocuk TV'ye çok yaklaşırsa ekran kararır, "Ekrandan uzaklaş" yazar ve
   kamera hoparlöründen söylenir; geri çekilince ekran açılır. Telefonda **Yakınlık ayarı yap** ile bir kez ayarlanır
@@ -83,7 +85,9 @@ komutuyla onu merkeze geri döndürür. Bunun için `vision/.env` içinde `CAMER
 `CAMERA_TOKEN` gerekir (anahtar yalnızca bu git dışı dosyada tutulur). Kamerayı, motor merkezdeyken koltuğa bakacak
 şekilde yerleştirin.
 
-Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür. Tüm süreler ve eşikler
+Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfasında görünür (kamera görüntü vermese de).
+İzleyici günlüğü (`watcher.log`) yanlış PIN'i ve kameradan kare gelmemesini başladığında ve düzeldiğinde birer satırla
+yazar. Tüm süreler ve eşikler
 `vision/.env` dosyasından değiştirilebilir.
 
 ![Uyarı bandı](docs/nudge.png)
