@@ -90,6 +90,15 @@ Günlük oyun süresi `vision/state.json` dosyasında tutulur ve telefon sayfas�
 yazar. Tüm süreler ve eşikler
 `vision/.env` dosyasından değiştirilebilir.
 
+**Telegram bildirimleri (isteğe bağlı):** İzleyici ebeveynin telefonuna bir Telegram botu üzerinden kısa metin
+gönderir: oyun süresi bitti, telefon 15 dakikayı geçti, son tur istendi ve her akşam `SUMMARY_AT` saatinde (varsayılan
+21:00) günlük özet ("📊 Bugün: oyun 42 dk."). Yalnızca süreler ve olay gider; fotoğraf, ses ya da isim gitmez. Mesajlar
+Telegram'ın sunucularından geçer. Her olay için bir kez gönderilir (`vision/alerts.json`, git dışı; izleyici yeniden
+başlasa da tekrarlanmaz); internet yoksa izleyici durmaz, 5 dakikada bir yeniden dener. Kurulum: Telegram'da
+@BotFather'a `/newbot` yazın, verilen anahtarı `vision/.env` içinde `TELEGRAM_BOT_TOKEN=` satırına yazın, bota `/start`
+gönderin, sonra `vision/.venv/bin/python vision/notify.py chat` (sohbeti bulup `TELEGRAM_CHAT_ID` yazar) ve
+`… notify.py test` çalıştırın; ardından `vision/install-agent.sh`.
+
 ![Uyarı bandı](docs/nudge.png)
 
 **Kurulum (macOS):**
@@ -212,10 +221,11 @@ tools/make_icon.py    Uygulama simgesini üretir
 tools/preview.mjs     TV ekranını masaüstü Chrome'da çizip README görüntülerini üretir (macOS)
 tools/set-pin.sh      Telefon sayfasının PIN'ini yazar (app/service/pin.txt ve vision/.env; ikisi de git dışı)
 tools/test.sh         Tüm testler (TV, PS5 ve kamera gerekmez)
-tests/                service.test.js (TV servisi, node --test), test_rules.py (izleyici kuralları, unittest)
+tests/                service.test.js (TV servisi, node --test), test_rules.py ve test_notify.py (unittest)
 vision/watcher.py     Kamera ile takip (YOLO): telefon, oyun kolu, ders kuralları; TV'ye /api/nudge ve /api/start
 vision/rules.py       İzleyicinin saf kuralları (günlük bütçe, yakınlık, elde tutma); kamera/model olmadan test edilir
 vision/tv_power.py    TV'yi Mac'ten yerel ağ üzerinden kapatır (pair / status / off)
+vision/notify.py      Ebeveyne Telegram metin bildirimi (chat / test); yalnızca süreler, görüntü yok
 vision/start.sh       go2rtc + izleyiciyi başlatır
 vision/install-agent.sh  İzleyiciyi Mac açılışında başlayan LaunchAgent olarak kurar / günceller
 vision/make_sounds.sh    Kamera hoparlörü için zil + Türkçe sesli mesaj dosyalarını üretir

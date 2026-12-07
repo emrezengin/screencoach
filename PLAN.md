@@ -27,10 +27,10 @@ Dayanak: `docs/research/ScreenCoach-arastirma-2026-12-06.md`. Döngü: Planla �
 
 ## Faz 2 — Ekran süresini gerçekten kontrol altına almak
 
-Hedef: çocukların ekran süresi kontrol altında olsun. Bu yüzden sıra şöyle: önce sınırın atlatılamaması ve
-sessizce bozulmaması (16-19), sonra sürenin doğru ölçülmesi (7, 20, 21), sonra ebeveynin haberdar olması (9, 22),
-en son hız (8). **Dosyadaki sıra çalışma sırasıdır**; 7-9 eski numaralarını korur. Dayanak: 6 Aralık 2026 kalite
-denetimi.
+Hedef: çocukların ekran süresi kontrol altında olsun. 7 Aralık 2026'da kullanıcı önceliği değiştirdi: izleyici
+düzeltmelerinden (18) sonra ebeveynin Telegram'dan haberdar olması (9), toplam ekran süresi (21) ve PS5 oyun
+süresi (7); ardından sınırın atlatılamaması (19, 20), durum satırı (22), en son hız (8). **Dosyadaki sıra
+çalışma sırasıdır**; 7-9 eski numaralarını korur. Dayanak: 6 Aralık 2026 kalite denetimi.
 
 16. [x] **Belgeleri koda eşitle.** README curl örneğine PIN başlığı, eksik API yolları ve `/api/start` alanları,
     eksik Python paketleri, "Yapı" bölümü; PLAN'daki `KEY_POWEROFF` → `KEY_POWER`.
@@ -46,28 +46,31 @@ denetimi.
     izleyici yeniden başlayınca aynı bitmiş sayaç için TV'yi **yeniden kapatıyor** (`PowerOff.done_at` yalnızca
     bellekte; 6 Aralık'ta iki kez oldu), servis yeniden başlayınca günlük oyun süresi TV'ye yeniden gönderilmiyor.
     Kabul: her biri için test veya komut çıktısı; izleyiciyi yeniden başlatmak bitmiş sayaçta TV'yi kapatmaz. Canlı test: `install-agent.sh` + kamera ile bir oyun başlatma.
-19. [ ] **Servis: sınır atlatılamasın.** PIN yoksa telefon sayfasında uyarı; yanlış deneme sayacı zamanla
-    sıfırlanır; çalışan sayaç ve "günde bir son tur" hakkı TV yeniden başlayınca korunur (önce TV'de yazılabilir
-    dosya yolu denenir); port hatasında yeniden deneme.
-    Kabul: PIN'siz kurulumda uyarı görünür; TV fişten çekilip takılınca sayaç ve son tur hakkı aynı kalır.
+9. [ ] **Ebeveyn bildirimi: Telegram (telefon iPhone).** Kullanıcı isteği (7 Aralık 2026): ntfy/NAS yerine
+   Telegram botu. İzleyici (Mac) yalnızca metin gönderir: süreler ve olay adı; fotoğraf, ses, isim yok. Bot
+   anahtarı ve sohbet numarası `vision/.env`'de (git dışı). Python standart kütüphanesi (`urllib`), yeni paket yok.
+   Mesajlar: oyun süresi bitti, telefon 15 dk, son tur isteği, günlük ekran sınırı doldu ve her akşam günlük
+   özet (oyun dakikası, TV açık kalma süresi; adım 21 ve 7 gelince dolar).
+   Kabul: `python vision/notify.py test` iPhone'a mesaj düşürür; olay mesajları testli; Telegram'a ulaşılamazsa
+   izleyici durmaz, günlüğe bir kez yazar. Canlı test: iPhone.
+21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre de gün gün sayılır
+    ve telefon sayfasında görünür; isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
+    Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur.
     Canlı test: TV.
 7. [ ] **PS5 durumundan oyun sayacı.** Önce keşif denemesi: yerel ağdan PS5'in durumu okunabiliyor mu, "oyunda"
    ile "yalnızca açık" ayrılabiliyor mu? Sonuç buraya yazılır. PSN (bulut) veya MQTT aracısı/Docker gerekirse
    önce sorulur.
    Kabul: PS5 açıkken günlük oyun sayacı ilerler, dinlenmede durur; kamera yalnızca PS5 bilgisi yoksa devreye
    girer. (Keşif "oyunda" bilgisini veremezse ölçüt "açık/dinlenme" olarak kalır.) Canlı test: PS5 + TV.
+19. [ ] **Servis: sınır atlatılamasın.** PIN yoksa telefon sayfasında uyarı; yanlış deneme sayacı zamanla
+    sıfırlanır; çalışan sayaç ve "günde bir son tur" hakkı TV yeniden başlayınca korunur (önce TV'de yazılabilir
+    dosya yolu denenir); port hatasında yeniden deneme.
+    Kabul: PIN'siz kurulumda uyarı görünür; TV fişten çekilip takılınca sayaç ve son tur hakkı aynı kalır.
+    Canlı test: TV.
 20. [ ] **İzinli saat penceresi.** Pencere dışında (ör. 21:00'den sonra, okul sabahı) oyun sayacı başlamaz,
     "Şimdi oyun saati değil" kartı çıkar.
     Kabul: saatler `.env`'den ayarlanır; pencere mantığı testli; pencere dışında kol/PS5 görülünce kart çıkar.
     Canlı test: kamera/PS5 + TV.
-21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre de gün gün sayılır
-    ve telefon sayfasında görünür; isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
-    Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur.
-    Canlı test: TV.
-9. [ ] **Ebeveyn bildirimi (ntfy, Synology Docker; telefon iPhone).**
-   Kabul: oyun bitti / telefon 15 dk / son tur isteği / günlük sınır doldu iPhone'a düşer; bildirimde fotoğraf
-   ve isim yok; topic şifreli. iOS anlık bildirimi için "yeni mesaj var" sinyali ntfy.sh'ten geçer (içerik
-   geçmez) — kurulmadan önce onay alınır. Canlı test: iPhone + NAS.
 22. [ ] **Telefonda durum satırı.** İzleyici son ne zaman görüldü, kamera karesi geliyor mu, PIN açık mı.
     Kabul: izleyici 60 sn'dir yoksa telefon sayfası bunu yazar; TV'ye ulaşılamazsa eski durum gösterilmez.
     Canlı test: TV.
@@ -93,12 +96,15 @@ denetimi.
 
 - Ders karşılığı oyun dakikası kazandırma (araştırma: ekranı "asıl ödül" yapıyor)
 - Yüz tanıma, ses kaydı, görüntünün buluta gitmesi
-- SmartThings gibi bulut API'leri (yalnızca başka yol kalmazsa, kullanıcı onayıyla)
+- SmartThings gibi bulut API'leri (yalnızca başka yol kalmazsa, kullanıcı onayıyla). İstisna: Telegram'a yalnızca
+  metin bildirim (kullanıcı isteği, 7 Aralık 2026)
 
 ## Öğrenilenler
 
 - 6 Aralık 2026 denetimi: TV'deki API PIN'siz açıktı (`pin.txt` ve `SCREENCOACH_PIN` boş; PIN'siz
   `GET /api/state` → `200`). Kod PIN'i destekliyor ama PIN hiç ayarlanmamış.
+- 7 Aralık 2026 PS5 keşif denemesi (UDP 9302, playactor'ın SRCH mesajı): yanıt yok. PS5 kapalı, dinlenme
+  modunda ağ kapalı ya da başka alt ağda olabilir; PS5 açıkken tekrarlanacak.
 - Context7'de ps5-mqtt kaydı yok; adım 7 ezberden değil, evdeki ağda keşif denemesiyle başlar.
 - İzleyici günlüğündeki hataların tamamı bozuk kamera karesi ("frame error"); çökme yok.
 - Testler `tools/test.sh` ile çalışır (Node `node --test` + Python `unittest`, ek paket yok). Servis, sonuna eklenen

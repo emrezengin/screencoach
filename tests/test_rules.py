@@ -250,5 +250,49 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(rules.biggest([small, tall], 1000, 500), (0.5, 0.6, 0.8))
 
 
+class AlertsTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "alerts.json"
+        self.day = date(2026, 12, 7)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def alerts(self):
+        return rules.Alerts(self.path, today=lambda: self.day)
+
+    def test_one_message_per_event_also_after_a_restart(self):
+        a = self.alerts()
+        self.assertTrue(a.due("game_over", 0))
+        a.record("game_over", True, 0)
+        self.assertFalse(a.due("game_over", 10))
+        self.assertFalse(self.alerts().due("game_over", 20), "watcher restarted: not sent again")
+        self.assertTrue(self.alerts().due("phone:1000", 20), "another event is still sent")
+        self.assertEqual(json.loads(self.path.read_text()), {"date": "2026-12-07", "sent": ["game_over"]})
+
+    def test_failed_message_is_retried_after_five_minutes(self):
+        a = self.alerts()
+        a.record("summary", False, 100)
+        self.assertFalse(a.due("summary", 100 + 299))
+        self.assertTrue(a.due("summary", 100 + 300))
+        self.assertFalse(self.path.exists(), "a failure is not written as sent")
+
+    def test_new_day_starts_empty(self):
+        a = self.alerts()
+        a.record("game_over", True, 0)
+        self.day = date(2026, 12, 8)
+        self.assertTrue(a.due("game_over", 10), "same process, next day")
+        self.assertTrue(self.alerts().due("game_over", 10), "file from yesterday is ignored")
+
+    def test_summary_time(self):
+        import time
+        at = lambda h, m: time.struct_time((2026, 12, 7, h, m, 0, 0, 341, -1))  # noqa: E731
+        self.assertFalse(rules.past(at(20, 59), "21:00"))
+        self.assertTrue(rules.past(at(21, 0), "21:00"))
+        self.assertTrue(rules.past(at(23, 30), "21:00"))
+        self.assertFalse(rules.past(at(9, 5), "21:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

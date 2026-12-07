@@ -8,7 +8,7 @@ RT="$HOME/Library/Application Support/ScreenCoach"
 PLIST="$HOME/Library/LaunchAgents/com.screencoach.watcher.plist"
 
 mkdir -p "$RT/bin" "$RT/weights"
-cp "$SRC/watcher.py" "$SRC/rules.py" "$SRC/tv_power.py" "$SRC/start.sh" "$RT/"
+cp "$SRC/watcher.py" "$SRC/rules.py" "$SRC/tv_power.py" "$SRC/notify.py" "$SRC/start.sh" "$RT/"
 cp "$SRC/bin/go2rtc" "$RT/bin/"
 for f in .env tv-token.txt go2rtc.yaml yolo11n.pt yolo11n-pose.pt yolov8s-worldv2.pt; do
   [ -f "$SRC/$f" ] && cp "$SRC/$f" "$RT/"

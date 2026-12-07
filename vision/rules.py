@@ -100,6 +100,42 @@ class PowerOffPlan:
         return tries
 
 
+class Alerts:
+    """Which parent messages went out today, kept in a file so a watcher restart never sends one twice.
+
+    A key names one event ("game_over", "phone:<streak start>", "summary"); the list is cleared every day.
+    A message that could not be sent is tried again after RETRY_SECONDS.
+    """
+
+    RETRY_SECONDS = 300
+
+    def __init__(self, path, today=date.today):
+        self.path, self.clock = path, today
+        data = read_json(path) or {}
+        self.today = str(today())
+        self.sent = set(data.get("sent", [])) if data.get("date") == self.today else set()
+        self.failed = {}
+
+    def due(self, key, now):
+        if str(self.clock()) != self.today:
+            self.today, self.sent, self.failed = str(self.clock()), set(), {}
+        return key not in self.sent and now - self.failed.get(key, -self.RETRY_SECONDS) >= self.RETRY_SECONDS
+
+    def record(self, key, ok, now):
+        if ok:
+            self.sent.add(key)
+            self.failed.pop(key, None)
+            write_json(self.path, {"date": self.today, "sent": sorted(self.sent)})
+        else:
+            self.failed[key] = now
+
+
+def past(clock, hhmm):
+    """True when the local time (time.struct_time) is at or after "HH:MM"."""
+    hour, minute = (int(x) for x in hhmm.split(":"))
+    return (clock.tm_hour, clock.tm_min) >= (hour, minute)
+
+
 def center_in(box, zone, w, h):
     cx, cy = (box[0] + box[2]) / 2 / w, (box[1] + box[3]) / 2 / h
     return zone[0] <= cx <= zone[2] and zone[1] <= cy <= zone[3]

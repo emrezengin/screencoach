@@ -30,6 +30,7 @@ vision/go2rtc.log
 vision/state.json
 vision/near.json
 vision/power.json
+vision/alerts.json
 vision/*.tmp
 weights/
 vision/weights/

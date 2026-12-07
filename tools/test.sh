@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 echo "== syntax"
 node --check app/service/index.js
-python3 -m py_compile vision/rules.py vision/watcher.py vision/tv_power.py
+python3 -m py_compile vision/rules.py vision/watcher.py vision/tv_power.py vision/notify.py
 echo "== TV service (node --test)"
 node --test tests/
 echo "== camera watcher rules (unittest)"

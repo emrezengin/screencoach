@@ -38,8 +38,9 @@ import requests
 from PIL import Image, ImageFilter
 from ultralytics import YOLO, YOLOWorld
 
-from rules import (Day, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, pin_problem,
-                   read_json, too_close, write_json)
+import notify
+from rules import (Alerts, Day, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, past,
+                   pin_problem, read_json, too_close, write_json)
 
 HERE = Path(__file__).resolve().parent
 PHONE = 67  # COCO class id
@@ -97,6 +98,8 @@ RECENTER_COOLDOWN_SECONDS = float(env("RECENTER_COOLDOWN_SECONDS", "180"))
 PHOTO_ON_TV = env("PHOTO_ON_TV", "1") == "1"  # show the camera snapshot on the TV with warnings and game start
 PHOTO_SECONDS = float(env("PHOTO_SECONDS", "15"))
 GAME_MESSAGE = "Oyun süresi"
+# Telegram messages to the parent (notify.py); the daily summary goes out at this local time
+SUMMARY_AT = env("SUMMARY_AT", "21:00")
 # Desk rules (study)
 ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
 SLEEP_ENABLED = env("SLEEP_ENABLED", "0") == "1"
@@ -124,6 +127,9 @@ class Watcher:
         self.announced_end = False
         self.next_announce = None
         self.last_call_done = False
+        self.alerts = Alerts(HERE / "alerts.json")
+        self.bot = notify.from_env()
+        self.bot_notice = Notice()
 
     # ---- perception ----
     def analyse(self, image):
@@ -214,6 +220,33 @@ class Watcher:
         if game_status_stale(tv.get("game"), used, GAME_LIMIT_MINUTES):
             self.post("/api/game-status", {"used": used, "limit": GAME_LIMIT_MINUTES})
 
+    # ---- parent messages (Telegram) ----
+    def tell(self, key, text, now):
+        """Sends one message per event (see rules.Alerts); a failure is logged once and retried later."""
+        if not self.bot.ready or not self.alerts.due(key, now):
+            return
+        ok = self.bot.send(text)
+        self.alerts.record(key, ok, now)
+        line = self.bot_notice.update(self.bot.problem)
+        if line:
+            print(time.strftime("%H:%M:%S"), line, flush=True)
+        if ok:
+            print(time.strftime("%H:%M:%S"), "telegram:", key, flush=True)
+
+    def report_parent(self, tv, now):
+        """Messages that follow the TV's state, so they go out also when the camera gives no frames."""
+        if tv.get("finished") and tv.get("message") == GAME_MESSAGE:
+            self.tell("game_over", notify.message("game_over", used=self.day.used), now)
+        last_round = tv.get("lastRound") or {}
+        if last_round.get("status") == "asked":
+            self.tell(f"last_round:{last_round.get('at')}", notify.message("last_round"), now)
+
+    def summary(self, now):
+        """Today's totals once a day at SUMMARY_AT, also when the TV is off."""
+        if past(time.localtime(now), SUMMARY_AT):
+            self.day.roll()
+            self.tell("summary", notify.message("summary", game=self.day.used), now)
+
     # ---- rules ----
     def step(self, f, tv, now):
         dt = 0 if self.last_tick is None else min(now - self.last_tick, 60)
@@ -269,6 +302,7 @@ class Watcher:
         if self.phone_since and now - self.phone_since >= PHONE_MINUTES * 60:
             self.warn("phone", f"{int(PHONE_MINUTES)} dakikadır telefondasın. Hadi biraz ara ver!", now,
                       PHONE_COOLDOWN_SECONDS)
+            self.tell(f"phone:{int(self.phone_since)}", notify.message("phone", minutes=PHONE_MINUTES), now)
 
         # Desk rules during a study block.
         if tv.get("phase") == "work":
@@ -563,6 +597,7 @@ def run(args):
         return
     print(f"watching: TV {TV_URL}, phone {PHONE_MINUTES:g} min, game {GAME_LIMIT_MINUTES:g} min/day", flush=True)
     while True:
+        w.summary(time.time())
         tv = tv_state()
         if tv is REFUSED:
             time.sleep(60)  # wrong PIN (logged once): the service runs, so do not restart it or read the camera
@@ -574,6 +609,7 @@ def run(args):
         revive.misses = 0
         power.check(tv, time.time())
         w.report_game(tv)
+        w.report_parent(tv, time.time())
         try:
             frame = grab()
             camera_line = camera.update(None)
