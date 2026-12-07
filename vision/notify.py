@@ -28,11 +28,17 @@ def message(kind, **v):
         return "⏱ Son tur istendi. Onaylamak ya da reddetmek için telefon sayfasını açın."
     if kind == "screen_limit":
         return f"📺 Bugünlük ekran süresi doldu ({minutes(v['used'])})."
+    if kind == "now":
+        where = v.get("app") or "TV yayını / HDMI"
+        return f"📺 TV'de şu an: {where} (bugün {minutes(v['minutes'])})."
     if kind == "summary":
         parts = [f"oyun {minutes(v['game'])}"]
         if v.get("tv") is not None:
             parts.append(f"TV açık {minutes(v['tv'])}")
-        return "📊 Bugün: " + ", ".join(parts) + "."
+        text = "📊 Bugün: " + ", ".join(parts)
+        if v.get("apps"):
+            text += " (" + ", ".join(f"{name} {minutes(m)}" for name, m in v["apps"]) + ")"
+        return text + "."
     if kind == "test":
         return "✅ ScreenCoach bildirimleri çalışıyor."
     raise ValueError(f"unknown message: {kind}")

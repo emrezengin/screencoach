@@ -285,6 +285,21 @@ class AlertsTest(unittest.TestCase):
         self.assertTrue(a.due("game_over", 10), "same process, next day")
         self.assertTrue(self.alerts().due("game_over", 10), "file from yesterday is ignored")
 
+    def test_screen_minutes_per_app_kept_across_restart_and_reset_next_day(self):
+        path = Path(self.dir.name) / "usage.json"
+        u = rules.Usage(path, today=lambda: self.day)
+        u.add("YouTube", 30)
+        u.add(None, 10)  # TV channel or HDMI
+        u.add("Netflix", 0.5)
+        u.add("YouTube", 5)
+        again = rules.Usage(path, today=lambda: self.day)
+        self.assertEqual((again.tv, again.apps["YouTube"]), (45.5, 35.0))
+        self.assertEqual(again.top(), [("YouTube", 35.0)], "less than a minute is left out")
+        self.day = date(2026, 12, 8)
+        again.roll()
+        self.assertEqual((again.tv, again.apps), (0.0, {}))
+        self.assertEqual(rules.Usage(path, today=lambda: self.day).tv, 0.0, "yesterday's file is not today's")
+
     def test_summary_time(self):
         import time
         at = lambda h, m: time.struct_time((2026, 12, 7, h, m, 0, 0, 341, -1))  # noqa: E731

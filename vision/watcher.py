@@ -39,7 +39,7 @@ from PIL import Image, ImageFilter
 from ultralytics import YOLO, YOLOWorld
 
 import notify
-from rules import (Alerts, Day, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, past,
+from rules import (Alerts, Day, Usage, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, past,
                    pin_problem, read_json, too_close, write_json)
 
 HERE = Path(__file__).resolve().parent
@@ -100,6 +100,13 @@ PHOTO_SECONDS = float(env("PHOTO_SECONDS", "15"))
 GAME_MESSAGE = "Oyun süresi"
 # Telegram messages to the parent (notify.py); the daily summary goes out at this local time
 SUMMARY_AT = env("SUMMARY_AT", "21:00")
+# Screen time: which app is on the TV screen, asked once a minute over the TV's local REST API (ids found on this TV:
+# YouTube, Netflix, Prime Video, Disney+, Spotify, Apple TV, HBO Max, Internet). Add more ids with TV_APPS_EXTRA.
+TV_APPS = [a for a in (env("TV_APPS", "111299001912,3201907018807,3201910019365,3201901017640,3201606009684,"
+                                     "3201807016597,3202301029760,3201907018784") + "," + env("TV_APPS_EXTRA", ""))
+           .split(",") if a.strip()]
+APP_POLL_SECONDS = float(env("APP_POLL_SECONDS", "60"))
+NOW_REPORT_MINUTES = float(env("NOW_REPORT_MINUTES", "30"))  # "on the TV now" message every N minutes; 0 = off
 # Desk rules (study)
 ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
 SLEEP_ENABLED = env("SLEEP_ENABLED", "0") == "1"
@@ -130,6 +137,7 @@ class Watcher:
         self.alerts = Alerts(HERE / "alerts.json")
         self.bot = notify.from_env()
         self.bot_notice = Notice()
+        self.usage = None  # set by run(): today's screen minutes (Screen)
 
     # ---- perception ----
     def analyse(self, image):
@@ -245,7 +253,11 @@ class Watcher:
         """Today's totals once a day at SUMMARY_AT, also when the TV is off."""
         if past(time.localtime(now), SUMMARY_AT):
             self.day.roll()
-            self.tell("summary", notify.message("summary", game=self.day.used), now)
+            u = self.usage
+            if u:
+                u.roll()
+            self.tell("summary", notify.message("summary", game=self.day.used, tv=u.tv if u else None,
+                                                apps=u.top() if u else None), now)
 
     # ---- rules ----
     def step(self, f, tv, now):
@@ -570,6 +582,42 @@ class Revive:
         print(time.strftime("%H:%M:%S"), "ScreenCoach service did not start", flush=True)
 
 
+class Screen:
+    """Counts the minutes the TV is on and which app is on screen, and now and then tells the parent what is on.
+    Only the app's name is used; the picture on the TV is never read."""
+
+    def __init__(self, path):
+        self.host = TV_URL.split("//")[-1].split(":")[0]
+        self.usage = Usage(path)
+        self.last = None
+        self.app = None
+
+    def visible_app(self):
+        for app_id in TV_APPS:
+            try:
+                r = requests.get(f"http://{self.host}:8001/api/v2/applications/{app_id.strip()}", timeout=3)
+                if r.ok and r.json().get("visible"):
+                    return r.json().get("name") or app_id
+            except (requests.RequestException, ValueError):
+                return self.app  # TV busy or going to standby: keep the last answer
+        return None
+
+    def on(self, now, w):
+        if self.last is not None and now - self.last < APP_POLL_SECONDS:
+            return
+        minutes = 0 if self.last is None else min(now - self.last, 2 * APP_POLL_SECONDS) / 60
+        self.last = now
+        self.app = self.visible_app()
+        self.usage.add(self.app, minutes)
+        if NOW_REPORT_MINUTES > 0 and self.usage.tv >= 1:
+            slot = int(now // (NOW_REPORT_MINUTES * 60))
+            used = self.usage.apps.get(self.app, 0) if self.app else self.usage.tv
+            w.tell(f"now:{slot}", notify.message("now", app=self.app, minutes=used), now)
+
+    def off(self):
+        self.last = None  # the time the TV is off is not counted
+
+
 def grab(tries=3):
     """One camera frame. go2rtc sometimes answers with a broken image while the camera link resets: retry."""
     for attempt in range(tries):
@@ -590,6 +638,8 @@ def run(args):
     near = Near(HERE / "near.json")
     revive = Revive()
     camera = Notice()
+    screen = Screen(HERE / "usage.json")
+    w.usage = screen.usage
     if aim.device:
         aim.recenter(time.time(), "start")  # begin from the centre so the reference is the normal view
     if args.image:
@@ -603,6 +653,7 @@ def run(args):
             time.sleep(60)  # wrong PIN (logged once): the service runs, so do not restart it or read the camera
             continue
         if tv is None:
+            screen.off()
             revive.check(time.time())  # TV on but ScreenCoach not answering: start it
             time.sleep(15)  # TV off or unreachable: the camera is not read
             continue
@@ -610,6 +661,7 @@ def run(args):
         power.check(tv, time.time())
         w.report_game(tv)
         w.report_parent(tv, time.time())
+        screen.on(time.time(), w)
         try:
             frame = grab()
             camera_line = camera.update(None)

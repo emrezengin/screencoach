@@ -29,6 +29,12 @@ class MessageTest(unittest.TestCase):
     def test_summary_without_and_with_tv_time(self):
         self.assertEqual(notify.message("summary", game=42), "📊 Bugün: oyun 42 dk.")
         self.assertEqual(notify.message("summary", game=42, tv=95), "📊 Bugün: oyun 42 dk, TV açık 95 dk.")
+        self.assertEqual(notify.message("summary", game=42, tv=95, apps=[("YouTube", 50), ("Netflix", 20.4)]),
+                         "📊 Bugün: oyun 42 dk, TV açık 95 dk (YouTube 50 dk, Netflix 20 dk).")
+
+    def test_now_on_the_tv(self):
+        self.assertEqual(notify.message("now", app="YouTube", minutes=35), "📺 TV'de şu an: YouTube (bugün 35 dk).")
+        self.assertEqual(notify.message("now", app=None, minutes=80), "📺 TV'de şu an: TV yayını / HDMI (bugün 80 dk).")
 
     def test_unknown_kind_is_an_error(self):
         with self.assertRaises(ValueError):

@@ -53,10 +53,13 @@ süresi (7); ardından sınırın atlatılamaması (19, 20), durum satırı (22)
    özet (oyun dakikası, TV açık kalma süresi; adım 21 ve 7 gelince dolar).
    Kabul: `python vision/notify.py test` iPhone'a mesaj düşürür; olay mesajları testli; Telegram'a ulaşılamazsa
    izleyici durmaz, günlüğe bir kez yazar. Canlı test: iPhone.
-21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre de gün gün sayılır
-    ve telefon sayfasında görünür; isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
-    Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur.
-    Canlı test: TV.
+21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre ve ekrandaki
+    uygulama (TV'nin yerel REST arayüzü, `visible`; görüntü okunmaz) gün gün sayılır. Kullanıcı isteği (7 Aralık
+    2026): Telegram'a resim yerine ara sıra "TV'de şu an: YouTube (bugün 35 dk)" metni; akşam özetinde TV süresi ve
+    en çok kullanılan uygulamalar.
+    Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur;
+    ekrandaki uygulama doğru adlandırılır. Canlı test: TV.
+    21b. [ ] Telefon sayfasında toplam süre ve isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
 7. [ ] **PS5 durumundan oyun sayacı.** Önce keşif denemesi: yerel ağdan PS5'in durumu okunabiliyor mu, "oyunda"
    ile "yalnızca açık" ayrılabiliyor mu? Sonuç buraya yazılır. PSN (bulut) veya MQTT aracısı/Docker gerekirse
    önce sorulur.
@@ -103,6 +106,9 @@ süresi (7); ardından sınırın atlatılamaması (19, 20), durum satırı (22)
 
 - 6 Aralık 2026 denetimi: TV'deki API PIN'siz açıktı (`pin.txt` ve `SCREENCOACH_PIN` boş; PIN'siz
   `GET /api/state` → `200`). Kod PIN'i destekliyor ama PIN hiç ayarlanmamış.
+- TV'nin REST arayüzü (`:8001/api/v2/applications/<id>`) anahtarsız `running`/`visible` ve uygulama adını veriyor
+  (7 Aralık 2026, YouTube ekrandayken `visible: true`). Kurulu uygulama listesi (WebSocket `ed.installedApp.get`)
+  bu TV'de zaman aşımına uğradı; uygulama numaraları tek tek denenerek bulundu.
 - 7 Aralık 2026 PS5 keşif denemesi (UDP 9302, playactor'ın SRCH mesajı): yanıt yok. PS5 kapalı, dinlenme
   modunda ağ kapalı ya da başka alt ağda olabilir; PS5 açıkken tekrarlanacak.
 - Context7'de ps5-mqtt kaydı yok; adım 7 ezberden değil, evdeki ağda keşif denemesiyle başlar.

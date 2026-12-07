@@ -99,6 +99,13 @@ başlasa da tekrarlanmaz); internet yoksa izleyici durmaz, 5 dakikada bir yenide
 gönderin, sonra `vision/.venv/bin/python vision/notify.py chat` (sohbeti bulup `TELEGRAM_CHAT_ID` yazar) ve
 `… notify.py test` çalıştırın; ardından `vision/install-agent.sh`.
 
+**Ekran süresi:** İzleyici TV açıkken dakikada bir TV'nin yerel arayüzüne (`:8001`) ekranda hangi uygulamanın olduğunu
+sorar (YouTube, Netflix, Prime Video, Disney+, Spotify, Apple TV, HBO Max, İnternet; diğerleri `TV_APPS_EXTRA` ile
+eklenir). Yalnızca uygulamanın adı okunur, TV'deki görüntü okunmaz. TV'nin açık kaldığı toplam süre ve uygulama başına
+dakikalar gün gün `vision/usage.json` dosyasında tutulur (git dışı). Hiçbir uygulama ekranda değilse "TV yayını / HDMI"
+sayılır. `NOW_REPORT_MINUTES` (varsayılan 30) dakikada bir Telegram'a "📺 TV'de şu an: YouTube (bugün 35 dk)." gider
+(0 kapatır); akşam özeti TV süresini ve en çok kullanılan üç uygulamayı da içerir.
+
 ![Uyarı bandı](docs/nudge.png)
 
 **Kurulum (macOS):**

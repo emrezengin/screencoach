@@ -130,6 +130,35 @@ class Alerts:
             self.failed[key] = now
 
 
+class Usage:
+    """Today's screen minutes: the TV on in total, and per app on screen. Kept on disk across restarts."""
+
+    def __init__(self, path, today=date.today):
+        self.path, self.clock = path, today
+        data = read_json(path) or {}
+        self.today = str(today())
+        same = data.get("date") == self.today
+        self.tv = float(data.get("tv", 0)) if same else 0.0
+        self.apps = {str(k): float(v) for k, v in data.get("apps", {}).items()} if same else {}
+
+    def roll(self):
+        if str(self.clock()) != self.today:
+            self.today, self.tv, self.apps = str(self.clock()), 0.0, {}
+
+    def add(self, app, minutes):
+        """minutes of TV on; app is the name of the app on screen, or None (TV channel / HDMI)."""
+        self.roll()
+        self.tv += minutes
+        if app:
+            self.apps[app] = self.apps.get(app, 0.0) + minutes
+        write_json(self.path, {"date": self.today, "tv": round(self.tv, 2),
+                               "apps": {k: round(v, 2) for k, v in self.apps.items()}})
+
+    def top(self, n=3):
+        """The n apps used longest today, at least one minute each: [(name, minutes), ...]."""
+        return [(k, v) for k, v in sorted(self.apps.items(), key=lambda kv: -kv[1]) if v >= 1][:n]
+
+
 def past(clock, hhmm):
     """True when the local time (time.struct_time) is at or after "HH:MM"."""
     hour, minute = (int(x) for x in hhmm.split(":"))
