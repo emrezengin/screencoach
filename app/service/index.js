@@ -17,6 +17,7 @@ var UI_APP_ID = "ScrnCoach1.Screen";
 var CARD_SECONDS_DEFAULT = 15;
 var REMINDER_MINUTES = [30, 15, 10, 5, 2, 1]; // card mode: reminders at these minutes left
 var STICKY_HIDDEN_MS = 10000; // corner mode: reopen the counter after it has been gone this long
+var FINAL_HIDDEN_MS = 3000; // time-is-up screen: reopen it almost at once (long Back / Home close any app)
 var STICKY_CHECK_MS = 3000;
 var MAX_BODY = 8192;
 var MAX_PHOTO_BODY = 600000; // one downscaled JPEG from the camera watcher, base64
@@ -176,11 +177,21 @@ function tick() {
   }
 }
 
-// Corner mode: if the counter screen is closed (Back, another app), bring it back.
+// How long the current screen may stay closed before the service opens it again (0 = do not bring it back).
+// The corner counter, the study screen and the time-is-up screen come back; the time-is-up screen ends only
+// from the phone (Cancel / +5 min), so a child cannot leave it with a long Back or Home press on the remote.
+function stickyDelay() {
+  var kind = state.card && state.card.kind;
+  if (kind === "final" && state.finalShown) { return FINAL_HIDDEN_MS; }
+  if (kind === "corner" && state.end && !state.finalShown) { return STICKY_HIDDEN_MS; }
+  if (kind === "pomodoro" && state.pomo && !state.pomo.done) { return STICKY_HIDDEN_MS; }
+  return 0;
+}
+
+// If the screen is closed (Back, Home, another app), bring it back.
 function stickyCheck() {
-  var keep = state.card && ((state.card.kind === "corner" && state.end && !state.finalShown) ||
-    (state.card.kind === "pomodoro" && state.pomo && !state.pomo.done));
-  if (!keep) {
+  var delay = stickyDelay();
+  if (!delay) {
     state.hiddenSince = 0;
     return;
   }
@@ -190,7 +201,7 @@ function stickyCheck() {
       state.hiddenSince = 0;
     } else if (!state.hiddenSince) {
       state.hiddenSince = now();
-    } else if (now() - state.hiddenSince >= STICKY_HIDDEN_MS) {
+    } else if (now() - state.hiddenSince >= delay) {
       state.hiddenSince = 0;
       launchUi();
     }
@@ -531,5 +542,6 @@ exports._test = {
   tick: tick,
   lastRound: lastRound,
   lastRoundAvailable: lastRoundAvailable,
+  stickyDelay: stickyDelay,
   snapshot: snapshot
 };

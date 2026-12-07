@@ -126,6 +126,33 @@ test("Start: minutes are kept between 0 and 240", () => {
   assert.equal(svc.state.end, START + 240 * MIN);
 });
 
+// ---- screens that come back when closed with the remote ----
+test("Time-is-up screen comes back within seconds if closed (long Back / Home)", () => {
+  svc.start({ minutes: 10, mode: "corner" });
+  assert.equal(svc.stickyDelay(), 10000, "running corner counter");
+  later(11 * MIN);
+  assert.equal(svc.state.card.kind, "final");
+  assert.equal(svc.stickyDelay(), 3000, "time-is-up screen");
+  svc.extend(5);
+  assert.equal(svc.stickyDelay(), 10000, "after +5 min the counter is back");
+  svc.reset();
+  assert.equal(svc.stickyDelay(), 0, "cancelled from the phone: nothing is forced back");
+});
+
+test("Time-is-up screen in card mode also comes back; reminder cards do not", () => {
+  svc.start({ minutes: 10, mode: "card" });
+  assert.equal(svc.stickyDelay(), 0, "start card can be closed");
+  later(11 * MIN);
+  assert.equal(svc.stickyDelay(), 3000);
+});
+
+test("Study screen comes back until the study is done", () => {
+  svc.start({ mode: "pomodoro", work: 1, rounds: 1 });
+  assert.equal(svc.stickyDelay(), 10000);
+  later(2 * MIN);
+  assert.equal(svc.stickyDelay(), 0, "done screen can be closed");
+});
+
 // ---- last round ("finish this match") ----
 test("Last round: only on the time-is-up screen", () => {
   svc.start({ minutes: 10, mode: "corner" });

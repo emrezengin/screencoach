@@ -50,6 +50,8 @@ arka plan var.</sub>
   kamera hoparlöründen söylenir; geri çekilince ekran açılır. Telefonda **Yakınlık ayarı yap** ile bir kez ayarlanır
   (çocuk "fazla yakın" sayılan yerde dururken basılır). Yalnızca o kişinin konumu ve boyu (3 sayı) saklanır.
 - Köşe sayacı ve ders ekranı Geri tuşuyla kapatılırsa 10 saniye içinde geri gelir.
+- Süre bitti ("İyi uykular") ekranı kumandayla kapatılırsa (uzun Geri / Home) birkaç saniye içinde geri gelir;
+  yalnızca telefondan İptal ya da süre uzatma onu kaldırır.
 
 ## Kamera ile takip (isteğe bağlı)
 
