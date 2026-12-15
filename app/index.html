@@ -153,6 +153,9 @@
   var offset = 0;
   var last = null;
   var leaving = false;
+  var startedAt = Date.now(), failures = 0;
+  // Started only to wake the service (TV just came out of standby)? Stay black so no browser-like page flashes.
+  document.body.style.visibility = "hidden";
   var videoOn = false;
 
   for (var i = 0; i < 40; i++) {
@@ -412,6 +415,8 @@
   }
   function render(s) {
     last = s;
+    failures = 0;
+    document.body.style.visibility = "visible";
     offset = s.serverNow - Date.now();
     renderNear(s);
     var card = s.card;
@@ -420,6 +425,7 @@
       if (nearOpened) { nearOpened = false; leave(); return; }
       if (s.hideUi && s.serverNow - s.hideUi < 20000) { leave(); return; } // started only to wake the service
       if (cardId) { leave(); return; }
+      if (Date.now() - startedAt < 4000) { document.body.style.visibility = "hidden"; } // wait for the watcher's hide-ui
       full("ScreenCoach", "Telefondan şu adresi açın: http://" + (s.address || "TV-IP-ADRESI") + ":8899", false);
       $("hint").textContent = "Çıkmak için Geri tuşuna basın";
       return;
@@ -492,7 +498,8 @@
   function poll() {
     if (document.hidden) { return; }
     fetch(API + "/api/state").then(function (r) { return r.json(); }).then(render, function () {
-      if (!cardId) { $("msg").textContent = "Servis başlatılıyor…"; }
+      failures += 1;
+      if (!cardId && failures >= 12) { leave(); } // service never came up: do not sit on a blank page
     });
   }
 
