@@ -40,7 +40,7 @@ from ultralytics import YOLO, YOLOWorld
 
 import notify
 from rules import (Alerts, Day, Usage, Notice, PowerOffPlan, biggest, center_in, game_status_stale, head_down, held, past,
-                   pin_problem, read_json, too_close, write_json)
+                   pin_problem, read_json, screen_limit_reached, too_close, write_json)
 
 HERE = Path(__file__).resolve().parent
 PHONE = 67  # COCO class id
@@ -106,6 +106,8 @@ TV_APPS = [a for a in (env("TV_APPS", "111299001912,3201907018807,3201910019365,
                                      "3201807016597,3202301029760,3201907018784") + "," + env("TV_APPS_EXTRA", ""))
            .split(",") if a.strip()]
 APP_POLL_SECONDS = float(env("APP_POLL_SECONDS", "60"))
+SCREEN_LIMIT_MINUTES = float(env("SCREEN_LIMIT_MINUTES", "0"))  # TV on per day, all apps; 0 = no limit
+SCREEN_LIMIT_REPEAT_SECONDS = float(env("SCREEN_LIMIT_REPEAT_SECONDS", "600"))  # show the card again if closed
 NOW_REPORT_MINUTES = float(env("NOW_REPORT_MINUTES", "30"))  # "on the TV now" message every N minutes; 0 = off
 # Desk rules (study)
 ABSENT_ENABLED = env("ABSENT_ENABLED", "0") == "1"
@@ -228,6 +230,22 @@ class Watcher:
         if game_status_stale(tv.get("game"), used, GAME_LIMIT_MINUTES):
             self.post("/api/game-status", {"used": used, "limit": GAME_LIMIT_MINUTES})
 
+    def check_screen(self, tv, now):
+        """Shows today's screen time on the phone page; when SCREEN_LIMIT_MINUTES is used up, shows a card on the
+        TV (again every SCREEN_LIMIT_REPEAT_SECONDS if closed) and tells the parent once."""
+        u = self.usage
+        u.roll()
+        if game_status_stale(tv.get("screen"), round(u.tv), SCREEN_LIMIT_MINUTES):
+            self.post("/api/screen-status", {"used": round(u.tv), "limit": SCREEN_LIMIT_MINUTES})
+        if SCREEN_LIMIT_MINUTES > 0 and u.tv >= SCREEN_LIMIT_MINUTES:
+            self.tell("screen_limit", notify.message("screen_limit", used=u.tv), now)
+        if screen_limit_reached(u.tv, SCREEN_LIMIT_MINUTES, tv) and \
+                now - self.last_sent.get("screen_limit", 0) >= SCREEN_LIMIT_REPEAT_SECONDS:
+            if self.post("/api/start", {"mode": "card", "minutes": 0, "stay": True, "label": "Ekran",
+                                        "message": "Bugünlük ekran süresi bitti. Yarın görüşürüz!"}):
+                self.last_sent["screen_limit"] = now
+                print(time.strftime("%H:%M:%S"), "screen time over for today", flush=True)
+
     # ---- parent messages (Telegram) ----
     def tell(self, key, text, now):
         """Sends one message per event (see rules.Alerts); a failure is logged once and retried later."""
@@ -283,7 +301,8 @@ class Watcher:
         # Controller in hand: start the game countdown, or show that today's game time is over.
         self.controller.append(f["controller"])
         idle_tv = not tv.get("end") and not tv.get("pomo") and not tv.get("finished")
-        if sum(self.controller) >= CONTROLLER_HITS and idle_tv:
+        screen_over = SCREEN_LIMIT_MINUTES > 0 and self.usage is not None and self.usage.tv >= SCREEN_LIMIT_MINUTES
+        if sum(self.controller) >= CONTROLLER_HITS and idle_tv and not screen_over:
             left = self.day.remaining()
             if left >= 1:
                 r = self.post("/api/start", {"mode": "corner", "source": "hdmi", "minutes": math.ceil(left),
@@ -662,6 +681,7 @@ def run(args):
         w.report_game(tv)
         w.report_parent(tv, time.time())
         screen.on(time.time(), w)
+        w.check_screen(tv, time.time())
         try:
             frame = grab()
             camera_line = camera.update(None)

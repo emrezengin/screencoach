@@ -218,6 +218,11 @@ function show(s) {
   else if (s.end) { lines.push("Sayaç çalışıyor: " + fmt(s.left) + " kaldı."); }
   else { lines.push("Aktif sayaç yok."); }
   if (s.game && s.game.limit) { lines.push("Bugünkü oyun süresi: " + Math.round(s.game.used) + " / " + s.game.limit + " dk"); }
+  if (s.screen) {
+    var sc = s.screen;
+    lines.push("Bugünkü ekran süresi: " + Math.round(sc.used) + (sc.limit ? " / " + sc.limit : "") + " dk" +
+      (sc.limit && sc.used >= sc.limit ? " (sınır doldu)" : ""));
+  }
   $("st").innerHTML = lines.join("<br>");
 }
 function poll() { call("/api/state").then(show).catch(function () {}); }

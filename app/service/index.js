@@ -41,6 +41,7 @@ var state = {
   finalText: "", // text of the time-is-up screen (default good-night text)
   nextStep: "", // the same "what comes next" line on every time-is-up screen, e.g. "Dişler → kitap → uyku"
   game: null, // daily game time reported by the camera watcher: { used, limit } in minutes
+  screen: null, // today's TV-on time (all apps) from the camera watcher: { used, limit } in minutes, limit 0 = none
   photo: null, // camera snapshot shown on the TV: { id, caption, until } (the JPEG itself is in photoData)
   nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
@@ -403,6 +404,7 @@ function snapshot() {
     label: state.label,
     finalText: state.finalText,
     game: state.game,
+    screen: state.screen,
     photo: state.photo && state.photo.until > now() ? state.photo : null,
     nudge: state.nudge && state.nudge.until > now() ? state.nudge : null,
     pomo: state.pomo ? {
@@ -480,7 +482,7 @@ function handle(req, res) {
       }, MAX_PHOTO_BODY);
     }
   }
-  var actions = ["/api/hide-ui", "/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status"];
+  var actions = ["/api/hide-ui", "/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status", "/api/screen-status"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -491,6 +493,9 @@ function handle(req, res) {
       else if (path === "/api/resume") { pause(false); }
       else if (path === "/api/game-status") {
         state.game = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
+      }
+      else if (path === "/api/screen-status") {
+        state.screen = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
       }
       else if (path === "/api/hide-ui") { state.hideUi = now(); }
       else if (path === "/api/near") { near(body.on === true || body.on === "true"); }

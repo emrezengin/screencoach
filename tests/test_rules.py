@@ -125,6 +125,23 @@ class GameStatusTest(unittest.TestCase):
         self.assertFalse(rules.game_status_stale({"used": 20, "limit": 60}, 20, 60.0))
 
 
+class ScreenLimitTest(unittest.TestCase):
+    """Daily screen time limit (SCREEN_LIMIT_MINUTES): the card comes only on an idle TV."""
+
+    IDLE = {"end": 0, "pomo": None, "finished": False}
+
+    def test_reached_on_an_idle_tv(self):
+        self.assertTrue(rules.screen_limit_reached(120, 120, self.IDLE))
+        self.assertFalse(rules.screen_limit_reached(119.9, 120, self.IDLE))
+
+    def test_no_limit_means_never(self):
+        self.assertFalse(rules.screen_limit_reached(500, 0, self.IDLE))
+
+    def test_waits_for_a_running_countdown_study_or_time_is_up_screen(self):
+        for busy in ({"end": 123}, {"pomo": {"done": False}}, {"finished": True}):
+            self.assertFalse(rules.screen_limit_reached(200, 120, {**self.IDLE, **busy}), busy)
+
+
 class PowerOffPlanTest(unittest.TestCase):
     """The watcher turns the TV off after a finished countdown, once, even across restarts."""
 

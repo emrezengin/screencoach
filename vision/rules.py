@@ -58,6 +58,12 @@ def game_status_stale(shown, used, limit):
     return not shown or shown.get("used") != used or shown.get("limit") != limit
 
 
+def screen_limit_reached(used, limit, tv):
+    """True when today's screen time (minutes) is used up and the TV shows no countdown, study or time-is-up screen.
+    A running countdown is not interrupted; the card comes when it is over. limit 0 = no daily screen limit."""
+    return limit > 0 and used >= limit and not (tv.get("end") or tv.get("pomo") or tv.get("finished"))
+
+
 class PowerOffPlan:
     """When to turn the TV off after a finished countdown that had "turn the TV off" ticked.
 

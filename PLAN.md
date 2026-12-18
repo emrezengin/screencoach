@@ -40,26 +40,28 @@ süresi (7); ardından sınırın atlatılamaması (19, 20), durum satırı (22)
     dosya listesine eklenir). `index.js` bölünmez.
     Kabul: PIN kilidi, Pomodoro planı, uzatma, son tur, günlük bütçe ve yakınlık eşiği testleri geçer; ES6
     belirteci taraması `index.js`'te çalışır. Canlı test: TV'ye yeniden kurulum, sayaç eskisi gibi çalışır.
-18. [ ] **İzleyicide hataları görünür yap.** Yanlış PIN (401/429) günlüğe yazılır; TV yanıt vermezse "oyun
+18. [x] **İzleyicide hataları görünür yap.** Yanlış PIN (401/429) günlüğe yazılır; TV yanıt vermezse "oyun
     başladı" denmez; `hide-ui` isteği izleyiciyi düşürmez; `state.json` atomik yazılır; TV kapatma başarısızsa
     yeniden denenir; `install-agent.sh` başarısızlığı söyler. Adım 17 testinde bulunan iki hata da burada:
     izleyici yeniden başlayınca aynı bitmiş sayaç için TV'yi **yeniden kapatıyor** (`PowerOff.done_at` yalnızca
     bellekte; 6 Aralık'ta iki kez oldu), servis yeniden başlayınca günlük oyun süresi TV'ye yeniden gönderilmiyor.
     Kabul: her biri için test veya komut çıktısı; izleyiciyi yeniden başlatmak bitmiş sayaçta TV'yi kapatmaz. Canlı test: `install-agent.sh` + kamera ile bir oyun başlatma.
-9. [ ] **Ebeveyn bildirimi: Telegram (telefon iPhone).** Kullanıcı isteği (7 Aralık 2026): ntfy/NAS yerine
+9. [x] **Ebeveyn bildirimi: Telegram (telefon iPhone).** Kullanıcı isteği (7 Aralık 2026): ntfy/NAS yerine
    Telegram botu. İzleyici (Mac) yalnızca metin gönderir: süreler ve olay adı; fotoğraf, ses, isim yok. Bot
    anahtarı ve sohbet numarası `vision/.env`'de (git dışı). Python standart kütüphanesi (`urllib`), yeni paket yok.
    Mesajlar: oyun süresi bitti, telefon 15 dk, son tur isteği, günlük ekran sınırı doldu ve her akşam günlük
    özet (oyun dakikası, TV açık kalma süresi; adım 21 ve 7 gelince dolar).
    Kabul: `python vision/notify.py test` iPhone'a mesaj düşürür; olay mesajları testli; Telegram'a ulaşılamazsa
    izleyici durmaz, günlüğe bir kez yazar. Canlı test: iPhone.
-21. [ ] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre ve ekrandaki
+21. [x] **Günlük toplam ekran süresi.** Yalnızca oyun değil, TV'nin açık kaldığı toplam süre ve ekrandaki
     uygulama (TV'nin yerel REST arayüzü, `visible`; görüntü okunmaz) gün gün sayılır. Kullanıcı isteği (7 Aralık
     2026): Telegram'a resim yerine ara sıra "TV'de şu an: YouTube (bugün 35 dk)" metni; akşam özetinde TV süresi ve
     en çok kullanılan uygulamalar.
     Kabul: TV açıkken sayaç ilerler, kapalıyken durur, gece yarısı sıfırlanır; Mac yeniden başlasa da korunur;
     ekrandaki uygulama doğru adlandırılır. Canlı test: TV.
-    21b. [ ] Telefon sayfasında toplam süre ve isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
+    21b. [x] Telefon sayfasında toplam süre ve isteğe bağlı günlük sınır dolunca "Bugünlük ekran süresi bitti" kartı.
+    Sınır `.env`'de (`SCREEN_LIMIT_MINUTES`, 0 = yok); kart yalnızca boştaki TV'de, sınır dolunca kol oyun sayacını
+    başlatmaz, Telegram'a bir kez. Canlı test: TV'ye yeniden kurulum + düşük sınırla (ör. 1 dk) deneme.
 7. [ ] **PS5 durumundan oyun sayacı.** Önce keşif denemesi: yerel ağdan PS5'in durumu okunabiliyor mu, "oyunda"
    ile "yalnızca açık" ayrılabiliyor mu? Sonuç buraya yazılır. PSN (bulut) veya MQTT aracısı/Docker gerekirse
    önce sorulur.

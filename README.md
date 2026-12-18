@@ -104,7 +104,11 @@ sorar (YouTube, Netflix, Prime Video, Disney+, Spotify, Apple TV, HBO Max, İnte
 eklenir). Yalnızca uygulamanın adı okunur, TV'deki görüntü okunmaz. TV'nin açık kaldığı toplam süre ve uygulama başına
 dakikalar gün gün `vision/usage.json` dosyasında tutulur (git dışı). Hiçbir uygulama ekranda değilse "TV yayını / HDMI"
 sayılır. `NOW_REPORT_MINUTES` (varsayılan 30) dakikada bir Telegram'a "📺 TV'de şu an: YouTube (bugün 35 dk)." gider
-(0 kapatır); akşam özeti TV süresini ve en çok kullanılan üç uygulamayı da içerir.
+(0 kapatır); akşam özeti TV süresini ve en çok kullanılan üç uygulamayı da içerir. Bugünkü toplam süre telefon
+sayfasında da görünür. İsteğe bağlı günlük sınır: `vision/.env` içinde `SCREEN_LIMIT_MINUTES=120` (0 = sınır yok).
+Sınır dolunca TV'de "Bugünlük ekran süresi bitti. Yarın görüşürüz!" kartı çıkar (kumandayla kapatılırsa 10 dakikada
+bir yeniden gelir, `SCREEN_LIMIT_REPEAT_SECONDS`), kol görülünce oyun sayacı başlamaz ve ebeveyne bir kez Telegram
+mesajı gider. Çalışan bir sayaç, ders ya da bitiş ekranı kesilmez; kart onlar bitince gelir.
 
 ![Uyarı bandı](docs/nudge.png)
 
@@ -185,6 +189,7 @@ Tüm `/api/` istekleri `X-ScreenCoach-Pin: <PIN>` başlığı ister (TV'nin kend
 | `POST` | `/api/nudge` | `{"kind": "absent" \| "phone" \| "sleep", "text": "isteğe bağlı", "anytime": false}` (`anytime` olmadan yalnızca ders bölümünde gösterilir) |
 | `POST` | `/api/photo` | `{"image": "<base64 JPEG>", "seconds": 15, "caption": "Seni görüyorum!"}` (görüntü yalnızca TV'nin kendisine verilir) |
 | `POST` | `/api/game-status` | `{"used": 20, "limit": 60}` (telefon sayfasında gösterilir) |
+| `POST` | `/api/screen-status` | `{"used": 95, "limit": 120}` bugünkü TV açık süresi, `limit` 0 = sınır yok (telefon sayfasında gösterilir) |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |
 | `POST` | `/api/last-round` | `{"action": "ask" \| "approve" \| "deny"}` (`ask` TV kumandasından, diğerleri telefondan); yanıt `{"ok": true}` |
