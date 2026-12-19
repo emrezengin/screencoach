@@ -43,6 +43,7 @@ var state = {
   game: null, // daily game time reported by the camera watcher: { used, limit } in minutes
   screen: null, // today's TV-on time (all apps) from the camera watcher: { used, limit } in minutes, limit 0 = none
   photo: null, // camera snapshot shown on the TV: { id, caption, until } (the JPEG itself is in photoData)
+  wifi: 0, // guest Wi-Fi QR code on the TV until this time (ms), 0 = off; independent of countdowns
   nudge: null, // study warning from the camera watcher: { id, kind, text, until }
   pomo: null, // pomodoro plan: { segments: [{ kind, ms }], start, pausedAt, pausedTotal, done }
   near: null, // child too close to the screen, reported by the camera watcher: { since, until }
@@ -123,6 +124,15 @@ function tvApi(path, done) {
   });
   req.on("error", function (e) { once(e); });
   req.setTimeout(2000, function () { req.abort(); once(new Error("timeout")); });
+}
+
+// Guest Wi-Fi QR code (app/wifi.png, git-ignored: the code holds the Wi-Fi password).
+var WIFI_MS = 10 * 60000; // closes itself so a forgotten QR code does not stay on the screen
+var WIFI_READY = fs.existsSync(__dirname + "/../wifi.png");
+
+function wifi(on) {
+  state.wifi = on && WIFI_READY ? now() + WIFI_MS : 0;
+  if (state.wifi) { launchUi(); }
 }
 
 function launchUi() {
@@ -405,6 +415,8 @@ function snapshot() {
     finalText: state.finalText,
     game: state.game,
     screen: state.screen,
+    wifi: state.wifi > now(),
+    wifiReady: WIFI_READY,
     photo: state.photo && state.photo.until > now() ? state.photo : null,
     nudge: state.nudge && state.nudge.until > now() ? state.nudge : null,
     pomo: state.pomo ? {
@@ -482,7 +494,7 @@ function handle(req, res) {
       }, MAX_PHOTO_BODY);
     }
   }
-  var actions = ["/api/hide-ui", "/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status", "/api/screen-status"];
+  var actions = ["/api/hide-ui", "/api/near", "/api/near-calibrate", "/api/near-calibrated", "/api/last-round", "/api/start", "/api/stop", "/api/dismiss", "/api/extend", "/api/pause", "/api/resume", "/api/nudge", "/api/game-status", "/api/screen-status", "/api/wifi"];
   if (req.method === "POST" && actions.indexOf(path) >= 0) {
     return readBody(req, function (body) {
       if (body === null) { return json(res, 400, { error: "invalid body" }); }
@@ -497,6 +509,7 @@ function handle(req, res) {
       else if (path === "/api/screen-status") {
         state.screen = { used: Math.max(0, Number(body.used) || 0), limit: Math.max(0, Number(body.limit) || 0) };
       }
+      else if (path === "/api/wifi") { wifi(body.on === true || body.on === "true"); }
       else if (path === "/api/hide-ui") { state.hideUi = now(); }
       else if (path === "/api/near") { near(body.on === true || body.on === "true"); }
       else if (path === "/api/near-calibrate") { nearCalibrateSeq += 1; state.nearCalibrate = { id: nearCalibrateSeq, result: null }; }
@@ -548,5 +561,7 @@ exports._test = {
   lastRound: lastRound,
   lastRoundAvailable: lastRoundAvailable,
   stickyDelay: stickyDelay,
-  snapshot: snapshot
+  snapshot: snapshot,
+  wifi: wifi,
+  setWifiReady: function (ready) { WIFI_READY = !!ready; }
 };

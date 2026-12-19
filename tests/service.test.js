@@ -212,6 +212,31 @@ test("Last round: never in study (Pomodoro) mode", () => {
   assert.equal(svc.lastRoundAvailable(), false);
 });
 
+// ---- guest Wi-Fi QR code ----
+test("Wi-Fi QR: shows for 10 minutes and leaves a running countdown alone", () => {
+  svc.setWifiReady(true);
+  svc.start({ minutes: 30 });
+  const end = svc.state.end;
+  svc.wifi(true);
+  assert.equal(svc.snapshot().wifi, true);
+  assert.equal(svc.state.end, end, "countdown untouched");
+  later(10 * MIN - 1000);
+  assert.equal(svc.snapshot().wifi, true);
+  later(2000);
+  assert.equal(svc.snapshot().wifi, false, "closes itself");
+});
+
+test("Wi-Fi QR: can be closed, and stays off without wifi.png", () => {
+  svc.setWifiReady(true);
+  svc.wifi(true);
+  svc.wifi(false);
+  assert.equal(svc.snapshot().wifi, false);
+  svc.setWifiReady(false);
+  svc.wifi(true);
+  assert.equal(svc.snapshot().wifi, false);
+  assert.equal(svc.snapshot().wifiReady, false);
+});
+
 // ---- ES5 guard ----
 // Tizen 5.5 runs the service on Node v4.4.3. Flag syntax and APIs that it lacks or that break the ES5 rule.
 const ES6 = [

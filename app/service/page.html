@@ -89,6 +89,10 @@
   <button class="alt" id="stop">İptal et</button>
 </div>
 <button class="alt" id="now">Sadece mesaj göster (sayaçsız)</button>
+<div class="two" id="wifiBox" style="display:none">
+  <button class="alt" id="wifiOn">&#128246; Misafir WiFi QR</button>
+  <button class="alt" id="wifiOff">WiFi QR'ı kapat</button>
+</div>
 
 <div id="ask" style="display:none">
   <div id="st2" style="margin-top:18px;font-size:17px">&#127918; Çocuk maçı bitirmek için son tur istiyor.</div>
@@ -181,6 +185,8 @@ $("pOff").onchange = function () { try { localStorage.setItem("screencoachPowerO
 var paused = false;
 $("pause").onclick = function () { act(paused ? "/api/resume" : "/api/pause"); };
 $("now").onclick = function () { act("/api/start", { message: $("msg").value, minutes: 0, mode: "card" }); };
+$("wifiOn").onclick = function () { act("/api/wifi", { on: true }); };
+$("wifiOff").onclick = function () { act("/api/wifi", { on: false }); };
 $("plus5").onclick = function () { act("/api/extend", { minutes: 5 }); };
 $("stop").onclick = function () { act("/api/stop"); };
 $("nearCal").onclick = function () { $("nearMsg").textContent = "Kamera ölçüyor…"; post("/api/near-calibrate").then(poll); };
@@ -223,6 +229,8 @@ function show(s) {
     lines.push("Bugünkü ekran süresi: " + Math.round(sc.used) + (sc.limit ? " / " + sc.limit : "") + " dk" +
       (sc.limit && sc.used >= sc.limit ? " (sınır doldu)" : ""));
   }
+  $("wifiBox").style.display = s.wifiReady ? "flex" : "none";
+  if (s.wifi) { lines.push("&#128246; TV'de misafir WiFi kodu açık. 10 dk sonra kendiliğinden kapanır."); }
   $("st").innerHTML = lines.join("<br>");
 }
 function poll() { call("/api/state").then(show).catch(function () {}); }

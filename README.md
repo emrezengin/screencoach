@@ -190,6 +190,7 @@ Tüm `/api/` istekleri `X-ScreenCoach-Pin: <PIN>` başlığı ister (TV'nin kend
 | `POST` | `/api/photo` | `{"image": "<base64 JPEG>", "seconds": 15, "caption": "Seni görüyorum!"}` (görüntü yalnızca TV'nin kendisine verilir) |
 | `POST` | `/api/game-status` | `{"used": 20, "limit": 60}` (telefon sayfasında gösterilir) |
 | `POST` | `/api/screen-status` | `{"used": 95, "limit": 120}` bugünkü TV açık süresi, `limit` 0 = sınır yok (telefon sayfasında gösterilir) |
+| `POST` | `/api/wifi` | `{"on": true}` misafir WiFi QR kodunu TV'de 10 dk tam ekran gösterir, `false` kapatır. Sayacı etkilemez. Kod `app/wifi.png` dosyasından gelir (git dışı, WiFi şifresini içerir); dosya yoksa telefon sayfasında düğme görünmez |
 | `POST` | `/api/extend` | `{"minutes": 5}` |
 | `POST` | `/api/stop` | — |
 | `POST` | `/api/last-round` | `{"action": "ask" \| "approve" \| "deny"}` (`ask` TV kumandasından, diğerleri telefondan); yanıt `{"ok": true}` |

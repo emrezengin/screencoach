@@ -12,6 +12,9 @@ certs/
 # Phone page PIN (tools/set-pin.sh)
 app/service/pin.txt
 
+# Guest Wi-Fi QR code shown on the TV: it holds the Wi-Fi password
+app/wifi.png
+
 # Local experiments
 unused/
 

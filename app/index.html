@@ -98,6 +98,13 @@
     color: #fff; font-size: 420px; font-weight: 800; text-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
   body.last10 .edge { display: flex; }
   .badge { z-index: 11; }
+  /* Guest Wi-Fi QR code: over everything except the "too close" screen */
+  .wifi { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; background: #0b1030;
+    flex-direction: column; align-items: center; justify-content: center; }
+  body.wifiOn .wifi { display: flex; }
+  .wifi h1 { margin: 0 0 40px; font-size: 72px; font-weight: 700; }
+  .wifi img { width: 620px; height: 620px; padding: 30px; background: #fff; border-radius: 24px; image-rendering: pixelated; }
+  .wifi p { margin: 40px 0 0; font-size: 40px; color: #c9ceff; }
   @keyframes blink { 50% { opacity: 0; } }
 </style>
 </head>
@@ -141,6 +148,7 @@
 </div>
 <div class="nudge" id="nudge"><span id="nudgeText"></span><small id="nudgeSub">Kamera ders sırasında masayı kontrol ediyor</small></div>
 <div class="photo" id="photo"><img id="photoImg" alt=""><span id="photoCaption"></span></div>
+<div class="wifi"><h1>Misafir WiFi</h1><img src="wifi.png" alt=""><p>Bağlanmak için telefon kamerasıyla okutun</p></div>
 <div class="edge" id="edge"></div>
 <div class="close" id="close"><b>&#128064; Ekrandan uzaklaş</b><span>Geri çekilince ekran açılacak</span></div>
 <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">Uyku vaktine</span><b id="badgeClock">--:--</b></div>
@@ -407,7 +415,7 @@
     $("bar").className = clock ? "bar" : "bar hidden";
   }
 
-  var nearShown = false, nearOpened = false;
+  var nearShown = false, nearOpened = false, wifiOpened = false;
   function renderNear(s) {
     document.body.classList.toggle("tooClose", !!s.near);
     if (s.near && !nearShown) { play("close"); }
@@ -419,8 +427,11 @@
     document.body.style.visibility = "visible";
     offset = s.serverNow - Date.now();
     renderNear(s);
+    document.body.classList.toggle("wifiOn", !!s.wifi);
     var card = s.card;
     if (!card) {
+      if (s.wifi) { wifiOpened = true; return; } // opened only for the guest Wi-Fi code
+      if (wifiOpened) { wifiOpened = false; leave(); return; }
       if (s.near) { nearOpened = true; return; } // opened only to darken the screen
       if (nearOpened) { nearOpened = false; leave(); return; }
       if (s.hideUi && s.serverNow - s.hideUi < 20000) { leave(); return; } // started only to wake the service
@@ -520,6 +531,13 @@
     // 13 = OK, 10009 = Back. In corner mode Back leaves; the service brings the counter back.
     if (e.keyCode === 13 || e.keyCode === 10009) {
       e.preventDefault();
+      if (last && last.wifi) { // OK or Back closes the guest Wi-Fi code first
+        last.wifi = false;
+        document.body.classList.remove("wifiOn");
+        fetch(API + "/api/wifi", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false }) });
+        if (!last.card) { wifiOpened = false; leave(); }
+        return;
+      }
       var kind = last && last.card && last.card.kind;
       if (kind === "final") {
         if (e.keyCode === 13 && last.lastRoundAvailable) {
